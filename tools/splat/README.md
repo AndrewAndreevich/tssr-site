@@ -13,6 +13,7 @@ The 15k source has 6,000,000 splats with SH degree 3 and weighs 1.4 GB. The buil
 - removes the view-dependent SH bands and keeps colour only;
 - removes splats with opacity of 0.005 or less;
 - decimates adaptively to 3,000,000 splats;
+- first removes the haze with `clean.py`: splats more than ~4 m over the roof, tower or tree of their cell, big faint blobs and loose faint splats with nothing solid under them (about 4 % of the source; `CLEAN=0` skips it, `CLEAN_ARGS` tunes it);
 - writes a Morton-ordered SOG of about 38 MB for computers, and the same at 1.5M splats (about 19 MB) for phones — iOS Safari reloads the tab when the big file and its level-of-detail tree do not fit in memory;
 - writes `rustaveli_heights.bin`, a roof-height grid the camera stays above (`heights.py`).
 
@@ -85,3 +86,13 @@ The rooms after the first are one list in index.html (`EXTRA`): SCA-106 (`room2.
 level of detail, gets its box from its own splats, and has its own scrubbed way in (`window.wipeT[1..]`). A view
 may carry a `shift` (the picture moved across a wide screen, shares of its width and height); the first room's
 first view has one, and the bulbs' lattice follows it.
+
+## Editor (?edit)
+
+Run `python tools/scan_editor.py 8772` and open http://localhost:8772/?edit (add `&at=N` to open on view N).
+The panel sets, for the view on screen: its card (title, subtitle), the camera (lens, turn, distance, shift; drag and
+wheel as before), a room's section (on/off, facing, depth) and the flight in. In a room, "+ View after this" copies
+the view into a new one after it and "Delete view" removes it; both save and reopen the page on it. Save writes
+everything to assets/splats/scan_views.json: one entry per view by name (Overview, the spots, Room, Room 2..,
+Second room.., Third room..) and `_counts`, how many views each room has. The page reads that file before anything
+else, since the number of steps depends on it.

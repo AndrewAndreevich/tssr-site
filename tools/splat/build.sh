@@ -13,10 +13,18 @@ ST="npx -y @playcanvas/splat-transform@3.10.3"
 DIR="$(cd "$(dirname "$0")/../.." && pwd)/assets/splats"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 
+# The haze first: splats floating over the roofs, sky and big faint blobs (clean.py; CLEAN=0 skips it,
+# CLEAN_ARGS="--margin 0.04 ..." tunes it)
+IN="$SRC"
+if [ "${CLEAN:-1}" != 0 ]; then
+  python "$(dirname "$0")/clean.py" "$SRC" "$TMP/clean.ply" ${CLEAN_ARGS:-}
+  IN="$TMP/clean.ply"
+fi
+
 build() {   # build <splats to keep> <out.sog>
   # -N: drop NaN splats  -H 0: colour only, no view-dependent SH bands
   # -V: drop near-invisible splats  --decimate-adaptive: merge the rest down, finest where it matters
-  $ST -q -w "$SRC" -N -H 0 -V opacity,gt,0.005 --decimate-adaptive "$1" "$TMP/pruned.ply"
+  $ST -q -w "$IN" -N -H 0 -V opacity,gt,0.005 --decimate-adaptive "$1" "$TMP/pruned.ply"
   # -m: Morton order (better compression and streaming locality), then SOG
   $ST -q -w "$TMP/pruned.ply" -m "$2"
 }

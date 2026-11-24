@@ -63,6 +63,7 @@
   .ph figcaption { position:absolute; left:0; right:0; bottom:0; padding:120px 40px 40px; color:#fff;
     background:linear-gradient(transparent, rgba(0,0,0,.72)); transition:padding 1.1s var(--ease), opacity .4s;
     pointer-events:none; }   /* the scan's place dots under it take taps */
+  .ph figcaption a { pointer-events:auto; color:inherit; text-decoration:underline; text-underline-offset:3px; text-decoration-thickness:1px; }
   .ph .kicker { font-size:12px; letter-spacing:.12em; text-transform:uppercase; opacity:.8; }
   .ph h2 { margin:8px 0 0; font-family:'Instrument Serif', serif; font-weight:400; font-size:clamp(32px, 3.6vw, 54px);
     line-height:1; transition:font-size 1.1s var(--ease); }
@@ -223,19 +224,27 @@ const PLACES = [
 ];
 
 // Around the research centre: one per scan spot; the caption switches to it as the camera turns.
+// (dot: false - a view of the whole, no dot on the scan. The cards' titles and texts are set in the editor and kept
+// in scan_views.json; these texts are the fallback.)
 const AROUND = [
+  { name:'Tbilisi', where:'Tbilisi', dot:false,
+    text:'TSSR takes its name from a long tradition of schools of thought named after the cities where they formed.' },
+  { name:'Rustaveli Square', where:'Rustaveli Avenue', dot:false,
+    text:'The head office of TSSR is located in the very heart of Tbilisi.' },
   { name:'Rustaveli Monument', where:'Rustaveli Square',
     text:'Shota Rustaveli in bronze, 1942 — the poet who gave the avenue, the square and the metro their name.' },
-  { name:'Academy of Sciences', where:'Rustaveli Ave. 52',
-    text:'The Georgian National Academy of Sciences in its 1950s tower, our neighbour across the street.' },
   { name:'Rustaveli Metro', where:'Rustaveli Square',
     text:'One of the first stations of the Tbilisi metro, opened in 1966, with its long escalator down.' },
+  { name:'Academy of Sciences', where:'Rustaveli Ave. 52',
+    text:'The Georgian National Academy of Sciences in its 1950s tower, our neighbour across the street.' },
   { name:'Muhudo', where:'Zandukeli St. 2',
     text:'A small falafel place behind the metro — lunch for half the research centre.' },
   { name:'Jazz Club 1984', where:'Rustaveli Ave. 37',
     text:'Live jazz every evening in an old building on the avenue.' },
   { name:'Avenue Renovation', where:'Rustaveli Avenue',
     text:'Pavements, trees and façades of the old boulevard being remade, block by block.' },
+  { name:'Cable Car', where:'Academy of Sciences courtyard',
+    text:'The cable car station in the courtyard of the Academy of Sciences, up to Mtatsminda park.' },
   { name:'TSSR', where:'Rustaveli Avenue',
     text:'Tbilisi School for Social Research — our house on the square, next door to McDonald’s.' },
 ];
@@ -252,10 +261,29 @@ const ROOM3 = { name:'Example Room 3', where:'PVF Scan · SCA-105',
 // The montage plays by itself on load and lands on Tbilisi.
 // Steps: 0 Tbilisi · places · last place full screen as a 3D scan: an overview, then one step per scan spot · the room.
 const SPOTS = AROUND.length;
+// The views as set in the editor (?edit, see tools/scan_editor.py): each view's camera, its card (title, text) and
+// how many views each room has (_counts). Read first, since the number of steps depends on it.
+const SAVED_VIEWS = (() => {
+  try {
+    const x = new XMLHttpRequest();
+    x.open('GET', `assets/splats/scan_views.json?t=${Date.now()}`, false);
+    x.send();
+    return x.status === 200 ? JSON.parse(x.responseText) : {};
+  } catch { return {}; }
+})();
+// the square's views in the order set in the editor (_order: names; any not in it keep their place after those)
+if (Array.isArray(SAVED_VIEWS._order)) {
+  const at = n => { const i = SAVED_VIEWS._order.indexOf(n); return i < 0 ? 1e3 : i; };
+  AROUND.sort((a, b) => at(a.name) - at(b.name));
+}
 window.SCAN_SPOTS = AROUND.map(a => a.name);
-const ROOM_VIEWS_N = 3;   // the room's stops (the scan site's saved views 6, 7, 8)
-// the rooms after it, each with its stops (the scan site's first three saved views of each)
-const EXTRA_ROOMS = [{ ...ROOM2, n: 3 }, { ...ROOM3, n: 3 }];
+const ROOM_KEYS = ['Room', 'Second room', 'Third room'], COUNTS = SAVED_VIEWS._counts ?? {};
+const ROOM_VIEWS_N = COUNTS.Room ?? 3;   // the room's stops (at first the scan site's saved views 6, 7, 8)
+// the rooms after it, each with its stops (at first the scan site's first three saved views of each)
+const EXTRA_ROOMS = [{ ...ROOM2, n: COUNTS['Second room'] ?? 3 }, { ...ROOM3, n: COUNTS['Third room'] ?? 3 }];
+// every view's name, in step order (0 the overview): the key of its entry in the saved file
+const VIEW_NAMES = ['Overview', ...AROUND.map(a => a.name),
+  ...[ROOM_VIEWS_N, ...EXTRA_ROOMS.map(r => r.n)].flatMap((n, x) => Array.from({ length: n }, (_, i) => i ? `${ROOM_KEYS[x]} ${i + 1}` : ROOM_KEYS[x]))];
 const EXTRA_N = EXTRA_ROOMS.reduce((s, r) => s + r.n, 0);
 const FIRST_PLACE = 1, FULL = FIRST_PLACE + PLACES.length, TOTAL = FULL + 1 + SPOTS + ROOM_VIEWS_N + EXTRA_N;
 window.SCAN_FULL = FULL;
@@ -263,8 +291,10 @@ window.SCAN_FULL = FULL;
 // Set to false to bring back the city montage, the Tbilisi map and the places before it.
 const SCAN_ONLY = true;
 const FIRST_STEP = SCAN_ONLY ? FULL : 0;
-// The page opens on the last spot (TSSR); scrolling down goes into the room, up back over the square.
-const OPEN_STEP = FULL + SPOTS;
+// The page opens on the first view (TSSR's house from the side); scrolling goes over the square and on into the rooms.
+// ?at=N opens on view N instead (the editor reopens on the view it added).
+const AT_VIEW = new URLSearchParams(location.search).get('at');
+const OPEN_STEP = AT_VIEW !== null && +AT_VIEW >= 0 && +AT_VIEW < TOTAL - FULL ? FULL + +AT_VIEW : FULL;
 
 const $ = id => document.getElementById(id);
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -404,10 +434,11 @@ function showPhoto(active) {
 
 // Last place's caption: the place itself, or the scan spot in focus. Text fades out, swaps, fades in.
 const lastCap = () => $('photos').querySelector('.ph:last-of-type figcaption');
-let capKey = -1, capTimer;
-function scanCaption(k) {
-  if (k === capKey) return;
-  capKey = k;
+let capKey = null, capTimer;   // (the first view's card too is set from the saved file)
+// The card of view v (0 the overview): its kicker, title and text. Title and text as set in the editor, else the
+// place's, spot's or room's own.
+function cardOf(v) {
+  const k = v - 1;
   // which room (if any) step k is in, and which of its stops
   let x = -1, at = k - SPOTS - ROOM_VIEWS_N;
   if (at >= 0) for (x = 0; x < EXTRA_ROOMS.length - 1 && at >= EXTRA_ROOMS[x].n; x++) at -= EXTRA_ROOMS[x].n;
@@ -415,15 +446,33 @@ function scanCaption(k) {
   const a = extra ?? (room ? ROOM : AROUND[k]);
   const kicker = extra ? `${String(at + 1).padStart(2, '0')} / ${String(extra.n).padStart(2, '0')} · ${extra.where}` : room ? `${String(k - SPOTS + 1).padStart(2, '0')} / ${String(ROOM_VIEWS_N).padStart(2, '0')} · ${ROOM.where}` : a ? `${String(k + 1).padStart(2, '0')} / ${String(AROUND.length).padStart(2, '0')} · ${a.where}`
     : SCAN_ONLY ? p.where : `${String(PLACES.length).padStart(2, '0')} / ${String(PLACES.length).padStart(2, '0')} · ${p.where}`;
-  const cap = lastCap();
+  const set = SAVED_VIEWS[VIEW_NAMES[v]] ?? {};
+  return { kicker, title: set.title ?? (a ? a.name : p.name), text: set.text ?? (a ? a.text : p.text) };
+}
+function scanCaption(k) {
+  if (k === capKey) return;
+  capKey = k;
+  const c = cardOf(k + 1), cap = lastCap();
   cap.classList.add('out');
   clearTimeout(capTimer);
   capTimer = setTimeout(() => {
-    cap.querySelector('.kicker').textContent = kicker;
-    cap.querySelector('h2').textContent = a ? a.name : p.name;
-    cap.querySelector('p').textContent = a ? a.text : p.text;
+    cap.querySelector('.kicker').textContent = c.kicker;
+    cap.querySelector('h2').textContent = c.title;
+    cap.querySelector('p').innerHTML = linked(c.text);
     cap.classList.remove('out');
   }, 350);
+}
+// the editor changes a card: kept with the view (saved with it), shown at once
+window.setCard = (v, title, text) => {
+  SAVED_VIEWS[VIEW_NAMES[v]] = { ...SAVED_VIEWS[VIEW_NAMES[v]], title, text };
+  const cap = lastCap();
+  cap.querySelector('h2').textContent = title;
+  cap.querySelector('p').innerHTML = linked(text);
+};
+// A card's text as shown: plain text, where [words](https://...) becomes a link.
+function linked(t) {
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  return esc(t ?? '').replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, w, u) => `<a href="${u}" target="_blank" rel="noopener">${w}</a>`);
 }
 
 function render(i, dir) {
@@ -617,7 +666,7 @@ const SCAN = touch ? 'assets/splats/rustaveli_mobile.sog' : 'assets/splats/rusta
 // of downloading it again (HTTP caching alone does not hold a file this big on iOS). It is read into
 // one buffer as it arrives; the cache gets its own copy streamed to disk alongside. Bump
 // SCAN_VERSION whenever build.sh makes new files.
-const SCAN_VERSION = 'sca103-1';
+const SCAN_VERSION = 'sca103-2';
 async function download(url, onProgress = p => progress(.6 * p), version = SCAN_VERSION) {
   const key = `${url}?v=${version}`;
   const cache = await window.caches?.open('tssr-scan').catch(() => null);
@@ -656,8 +705,13 @@ const cityBytes = download(SCAN);   // awaited further down, once the views (and
 // Overview: low from First Republic Square, looking west along the avenue — sky, Mtatsminda with
 // the TV tower, the Academy front and tower. The drone never flew lower than this, so the roof in
 // front stays soft; the focus is on the Academy, which blurs it like a foreground.
-const OVERVIEW = { p: [-0.134, -0.055, 0.081], az: 125.1, el: -25.3, d: 1.4, fov: 45 };
+// The first view ("Overview" in the saved file) now shows TSSR's house from the side; the old overview is the
+// "Rustaveli Square" spot.
+const OVERVIEW = { p: [-0.186, -0.52, 0.08], az: 50, el: 8, d: 0.3, fov: 50 };
 const VIEWS = {
+  'Tbilisi':             { p: [-0.3, -0.1, -0.15], az: 130, el: 45, d: 2.6, fov: 45 },   // the city from above
+  'Rustaveli Square':    { p: [-0.134, -0.055, 0.081], az: 125.1, el: -25.3, d: 1.4, fov: 45 },
+  'Cable Car':           { p: [0.36, 0.34, -0.12], az: 150, el: 38, d: 0.75, fov: 30 },   // the station's building site behind the Academy
   'Rustaveli Monument':  { p: [-0.669, -0.165, -0.137], az: 150, el: 10, d: 1.6, fov: 16 },   // against the metro dome
   'Academy of Sciences': { p: [-0.083, 0.004, 0.1], az: 150, el: 14, d: 1.6, fov: 28 },
   'Rustaveli Metro':     { p: [-1.017, -0.253, -0.15], az: 45, el: 50, d: 1.15, fov: 30 },   // the round entrance from above, the monument in front
@@ -671,7 +725,20 @@ const QS = new URLSearchParams(location.search), EDIT = QS.has('edit');
 const PHONE = QS.has('phone') || touch || narrow();
 // Views set in the editor (open the page with ?edit, see tools/scan_editor.py) are saved to
 // scan_views.json and override the ones above, field by field.
-const SAVED = await fetch(`assets/splats/scan_views.json?t=${Date.now()}`).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+const SAVED = SAVED_VIEWS;   // read by the page's first script (the number of steps depends on it)
+// Editor saves: the online server wants a password (asked once, kept in this browser); false = no server
+async function editPost(url, body) {
+  const key = () => { try { return localStorage.getItem('tssrEditKey') ?? ''; } catch { return ''; } };
+  for (let i = 0; i < 3; i++) {
+    const r = await fetch(url, { method: 'POST', body, headers: { 'X-Edit-Key': key() } }).catch(() => null);
+    if (!r) return false;
+    if (r.status !== 401) return r.ok;
+    const p = prompt(i ? 'Wrong password, try again:' : 'Editor password:');
+    if (p === null) return false;
+    try { localStorage.setItem('tssrEditKey', p); } catch {}
+  }
+  return false;
+}
 const variant = v => v && (({ phone, ...rest }) => PHONE ? { ...rest, ...phone } : rest)(v);
 Object.assign(OVERVIEW, variant(SAVED.Overview));
 for (const s in VIEWS) Object.assign(VIEWS[s], variant(SAVED[s]));
@@ -681,8 +748,13 @@ const U_EYE = new THREE.Vector3();
 // roll: the picture turned about the line of sight (clockwise positive, degrees in the file)
 // shift: the picture moved across the screen (shares of its width and height; + right and down), on wide screens
 const rad = v => ({ az: THREE.MathUtils.degToRad(v.az), el: THREE.MathUtils.degToRad(v.el), d: v.d, fov: v.fov,
-  arc: v.arc ?? 0, swing: v.swing ?? 0, time: v.time ?? 1, roll: THREE.MathUtils.degToRad(v.roll ?? 0), shift: v.shift ?? [0, 0] });
+  arc: v.arc ?? 0, swing: v.swing ?? 0, time: v.time ?? 1, roll: THREE.MathUtils.degToRad(v.roll ?? 0), shift: (v.shift ?? [0, 0]).slice(),
+  yaw: v.yaw ?? 0, cut: v.cut ?? null });   // a room's section (see sectionOf): none when cut is null
 const names = window.SCAN_SPOTS;
+// the square's wide view (once the overview): the near roof in front of it is cleared away; views without a dot
+// (and the first) keep their colour
+const CLEAR_K = names.indexOf('Rustaveli Square') + 1;
+const PLAIN = k => k === 0 || AROUND[k - 1]?.dot === false;
 const spots = names.map(s => world(VIEWS[s].p));
 // Camera stops, one per scroll step: 0 the overview, then the spots.
 const targets = [world(OVERVIEW.p), ...names.map(s => world(VIEWS[s].at ?? VIEWS[s].p))], views = [rad(OVERVIEW), ...names.map(s => rad(VIEWS[s]))];
@@ -699,23 +771,26 @@ const targets = [world(OVERVIEW.p), ...names.map(s => world(VIEWS[s].at ?? VIEWS
 const ROOM_K = names.length + 1, ROOM_AT = new THREE.Vector3(40, 0, 0), ROOM_S = .05;
 const roomWorld = ([x, y, z]) => new THREE.Vector3(x, y, z).multiplyScalar(ROOM_S).add(ROOM_AT);
 const ROOM_BOX = [[-15.861, -4.955, -26.007], [21.306, 21.709, 27.193]];
-const ROOM_VIEWS = [
+const ROOM_DEFAULTS = [
   { pos: [-46.9695, 4.1720, -136.0771], at: [2.8378, 12.1316, -1.3226], fov: 10, yaw: 107, cut: .397, shift: [.051, -.077] },
   { pos: [-121.7249, 17.3315, 16.3861], at: [5.6510, 11.1589, 2.9747], fov: 10, yaw: 180, cut: .401 },
   { pos: [82.7152, 6.2340, 53.7857], at: [-0.1909, 8.3567, -5.3218], fov: 10, yaw: -22, cut: .45 },
 ];
+// a room's views as many as the editor left (_counts): added ones start from the last of the scan site's
+const roomList = (base, n) => Array.from({ length: n }, (_, i) => base[Math.min(i, base.length - 1)]);
+const ROOM_VIEWS = roomList(ROOM_DEFAULTS, ROOM_VIEWS_N);
 const isRoom = k => k >= ROOM_K, roomName = i => i ? `Room ${i + 1}` : 'Room';
-function sectionOf(yaw, at) {           // -> { n, d } in the scan site's frame
+function sectionOf(yaw, at, box = ROOM_BOX) {           // -> { n, d } in the scan site's frame
   const r = THREE.MathUtils.degToRad(yaw), n = [Math.cos(r), 0, -Math.sin(r)];
-  const c = ROOM_BOX[0].map((v, i) => (v + ROOM_BOX[1][i]) / 2);
+  const c = box[0].map((v, i) => (v + box[1][i]) / 2);
   let reach = 0;
-  for (let i = 0; i < 8; i++) reach = Math.max(reach, Math.abs([0, 1, 2].reduce((s, a) => s + (ROOM_BOX[i >> a & 1][a] - c[a]) * n[a], 0)));
+  for (let i = 0; i < 8; i++) reach = Math.max(reach, Math.abs([0, 1, 2].reduce((s, a) => s + (box[i >> a & 1][a] - c[a]) * n[a], 0)));
   const p = c.map((v, a) => v + n[a] * (at * 2 - 1) * reach);
   return { n, d: n[0] * p[0] + n[1] * p[1] + n[2] * p[2] };
 }
 const viewOf = (r, s, saved) => {           // a saved view of the scan site (camera, point, lens) -> one of ours
   const o = r.pos.map((x, a) => x - r.at[a]), d = Math.hypot(...o), deg = THREE.MathUtils.radToDeg;
-  return { p: r.at, az: deg(Math.atan2(-o[2], o[0])), el: deg(Math.asin(o[1] / d)), d: d * s, fov: r.fov, shift: r.shift, ...variant(saved) };
+  return { p: r.at, az: deg(Math.atan2(-o[2], o[0])), el: deg(Math.asin(o[1] / d)), d: d * s, fov: r.fov, shift: r.shift, yaw: r.yaw, cut: r.cut, ...variant(saved) };
 };
 ROOM_VIEWS.forEach((r, i) => { const view = viewOf(r, ROOM_S, SAVED[roomName(i)]); targets.push(roomWorld(view.p)); views.push(rad(view)); });
 // The rooms after the first: further along the same line, the same half turn and scale, each with stops from the
@@ -738,10 +813,12 @@ const extraName = (r, i) => i ? `${r.name} ${i + 1}` : r.name;
   let k = ROOM_K + ROOM_VIEWS.length;
   EXTRA.forEach((r, x) => {
     const v3 = () => dyno.dynoVec3(new THREE.Vector3());
-    Object.assign(r, { k, mesh: null, last: '', rt: window.wipeT[x + 1] >= 1 ? 1 : 0,
+    r.views = roomList(r.views, EXTRA_ROOMS[x].n);
+    Object.assign(r, { k, mesh: null, last: '', rt: window.wipeT[x + 1] >= 1 ? 1 : 0, box: null, sec: { k: -1, now: { yaw: 0, cut: 1.2 } },
       U: { reveal: dyno.dynoFloat(1), wN: v3(), wT: v3(), wCam: v3(), wPh: dyno.dynoFloat(0), wPx: dyno.dynoFloat(.002),
         oOn: dyno.dynoFloat(0), oN: v3(), oT: v3(), oCam: v3(), oPh: dyno.dynoFloat(0), oPx: dyno.dynoFloat(.002),
-        tOn: dyno.dynoFloat(0), tX: v3(), tY: v3(), tZ: v3(), tP: v3(), tQ: dyno.dynoVec4(new THREE.Vector4(0, 0, 0, 1)), tK: dyno.dynoFloat(1) } });
+        tOn: dyno.dynoFloat(0), tX: v3(), tY: v3(), tZ: v3(), tP: v3(), tQ: dyno.dynoVec4(new THREE.Vector4(0, 0, 0, 1)), tK: dyno.dynoFloat(1),
+        cutN: v3(), cutD: dyno.dynoFloat(1e9) } });
     r.views.forEach((v, i) => {
       const view = viewOf(v, ROOM_S, SAVED[extraName(r, i)]);
       targets.push(new THREE.Vector3(...view.p).multiplyScalar(ROOM_S).add(r.at)); views.push(rad(view));
@@ -749,6 +826,19 @@ const extraName = (r, i) => i ? `${r.name} ${i + 1}` : r.name;
     k += r.views.length;
   });
 }
+// A view's section as the shader takes it: none is a plane past the whole box.
+const secOf = v => v.cut == null ? { yaw: 0, cut: 1.2 } : { yaw: v.yaw, cut: v.cut };
+// The section glides with the camera from the view it left to the one it goes to (yaw the short way round);
+// g keeps where it is ({ k, from, now }).
+function glide(g, pk, U, box) {
+  const to = secOf(views[pk]);
+  if (pk !== g.k) { g.from = g.k < 0 ? to : { ...g.now }; g.k = pk; }
+  const e = ease5(Math.min(1, fly.t / fly.dur));
+  g.now = { yaw: g.from.yaw + THREE.MathUtils.radToDeg(wrap(THREE.MathUtils.degToRad(to.yaw - g.from.yaw))) * e, cut: g.from.cut + (to.cut - g.from.cut) * e };
+  const s = sectionOf(g.now.yaw, g.now.cut, box);
+  U.cutN.value.set(...s.n); U.cutD.value = s.d;
+}
+function sectionAt(k, U, box) { const v = secOf(views[k]), s = sectionOf(v.yaw, v.cut, box); U.cutN.value.set(...s.n); U.cutD.value = s.d; }
 const extraOf = k => EXTRA.find(r => k >= r.k && k < r.k + r.views.length);
 // which scan a stop shows: 0 the square, 1 the first room, 2.. the rooms after it
 const sceneOf = k => k < ROOM_K ? 0 : k < EXTRA[0].k ? 1 : 2 + EXTRA.indexOf(extraOf(k));
@@ -825,9 +915,9 @@ progress(1);
 loadEl.classList.add('done');
 const center = world([-0.4, -0.1, -0.2]);           // the square: the reveal grows from here
 const START = views[0];
-{ // where the overview camera stands (without its drift): splats round it are dropped, see below
-  const { az, el, d } = views[0];
-  U_EYE.copy(targets[0]).add(new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), -Math.cos(el) * Math.sin(az)).multiplyScalar(d));
+{ // where the square's wide view stands (without its drift): splats round it are dropped, see below
+  const { az, el, d } = views[CLEAR_K];
+  U_EYE.copy(targets[CLEAR_K]).add(new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), -Math.cos(el) * Math.sin(az)).multiplyScalar(d));
 }   // before the scan shows: further back, so it flies in
 spotsEl.innerHTML = names.map(s => `<div class="spot"><i></i><b>${s}</b></div>`).join('');
 const spotEls = [...spotsEl.children];
@@ -968,9 +1058,11 @@ function effects(t, k, dt) {
   U.reveal.value = k >= 0 ? Math.min(1, s(t - enterAt - 400) / 2.6) : U.reveal.value;
   U.dust.value = k < 0 ? Math.min(1, s(t - leaveAt) / 1.3) : 0;
   U.wave.value = Math.min(99, s(t - (t < spotAt ? prevSpotAt : spotAt)));   // the old wave runs on meanwhile
-  U.cut.value = k === 0 ? .35 : U.cut.value * Math.exp(-dt * .003);   // on at once, off gently
-  // After the reveal the colour drains from the outside in over about a second (not on the overview).
-  U.focusAmt.value += ((k > 0 && t - enterAt > 3000 ? 1 : 0) - U.focusAmt.value) * (1 - Math.exp(-dt * .0015));
+  U.cut.value = k === CLEAR_K ? .35 : U.cut.value * Math.exp(-dt * .003);   // on at once, off gently
+  // The colour drain round the place in focus (grey outside it) is off: the scan stays in colour. COLOUR_DRAIN = true
+  // brings it back (after the reveal, from the outside in over about a second, not on the views without a dot).
+  const COLOUR_DRAIN = false;
+  U.focusAmt.value += ((COLOUR_DRAIN && k > 0 && !PLAIN(k) && t - enterAt > 3000 ? 1 : 0) - U.focusAmt.value) * (1 - Math.exp(-dt * .0015));
   // Re-run the per-splat effects only while something animates; a still scan costs nothing extra.
   const sig = [U.reveal.value, U.dust.value, U.focusAmt.value.toFixed(3), U.wave.value < 3 ? U.wave.value : 3,
     U.cut.value.toFixed(3), k, U.wOn.value, U.wN.value.x.toFixed(4), U.wN.value.y.toFixed(4), U.wPh.value.toFixed(3), U.fade.value.toFixed(3)].join();
@@ -1142,13 +1234,13 @@ function place(t, k, dt) {
   spark.focalDistance = focal;
   // Depth of field swells every splat, so phones go without it.
   // (the room's section is a sharp drawing: none there)
-  spark.apertureAngle = touch || isRoom(k) ? 0 : k > 0 ? .012 : k === 0 ? .008 : 0;   // overview: just enough to soften the near roof
+  spark.apertureAngle = touch || isRoom(k) ? 0 : k === CLEAR_K ? .008 : k >= 0 ? .012 : 0;   // the square's wide view: just enough to soften the near roof
 }
 
 function drawSpots(k) {
   spotEls.forEach((el, j) => {
     tmp.copy(spots[j]).project(camera);
-    const vis = !isRoom(k) && !(rt > 0) && tmp.z < 1 && Math.abs(tmp.x) < 1.1 && Math.abs(tmp.y) < 1.1;
+    const vis = AROUND[j].dot !== false && !isRoom(k) && !(rt > 0) && tmp.z < 1 && Math.abs(tmp.x) < 1.1 && Math.abs(tmp.y) < 1.1;
     el.style.display = vis ? '' : 'none';
     el.style.transform = `translate(${(tmp.x + 1) / 2 * lastW}px, ${(1 - tmp.y) / 2 * lastH}px)`;
     el.classList.toggle('active', j === k - 1);
@@ -1160,26 +1252,65 @@ function drawSpots(k) {
 // first wall or roof under the cursor. Sliders set the lens and the flight into the place; Replay flies
 // in again from the place before. Save writes every place to assets/splats/scan_views.json through
 // tools/scan_editor.py (or downloads the file when the page is served without it).
+// The picked view's centre (the point the camera turns round) carries a move gizmo; see below.
+const TransformControls = EDIT ? (await import('three/addons/controls/TransformControls.js')).TransformControls : null;
 const editor = (() => {
   if (!EDIT) return null;
   const deg = THREE.MathUtils.radToDeg, r4 = x => Math.round(x * 1e4) / 1e4, r1 = x => Math.round(x * 10) / 10;
   const scanOf = v => [r4(v.x), r4(-v.z), r4(v.y)];
-  const nameOf = k => k === 0 ? 'Overview' : extraOf(k) ? extraName(extraOf(k), k - extraOf(k).k) : isRoom(k) ? roomName(k - ROOM_K) : names[k - 1];
+  const nameOf = k => VIEW_NAMES[k];
   const panel = document.createElement('div');
-  panel.style.cssText = 'position:fixed;right:16px;top:60px;z-index:50;width:260px;padding:14px;background:rgba(10,10,10,.82);' +
+  panel.style.cssText = 'position:fixed;right:16px;top:16px;bottom:16px;overflow:auto;z-index:50;width:280px;padding:14px;background:rgba(10,10,10,.86);' +
     'color:#fff;font:12px/1.5 system-ui,sans-serif;border-radius:10px;backdrop-filter:blur(6px)';
+  const field = 'width:100%;box-sizing:border-box;margin-top:3px;padding:5px 7px;border:1px solid #444;border-radius:5px;background:#1b1b1b;color:#fff;font:12px system-ui,sans-serif';
+  const head = s => `<div style="margin-top:12px;padding-top:8px;border-top:1px solid #333;font-weight:600;opacity:.85">${s}</div>`;
   const slider = (key, label, min, max, step) =>
     `<label style="display:block;margin-top:6px">${label} <b data-v="${key}"></b><input data-k="${key}" type="range" min="${min}" max="${max}" step="${step}" style="width:100%"></label>`;
   const button = (key, label) => `<button data-b="${key}" style="margin:6px 4px 0 0;padding:5px 9px;border:0;border-radius:6px;background:#333;color:#fff;cursor:pointer">${label}</button>`;
   const placeButton = i => `<button data-go="${i}" style="margin:0 4px 4px 0;padding:3px 7px;border:0;border-radius:5px;background:#333;color:#fff;cursor:pointer;font-size:11px">${nameOf(i)}</button>`;
-  panel.innerHTML = `<div style="margin-bottom:8px">${views.map((_, i) => placeButton(i)).join('')}</div>
-    <div style="font-weight:600;font-size:13px" data-name></div><div data-pose style="opacity:.7"></div>
-    ${slider('fov', 'Lens, °', 10, 80, 1)}${slider('arc', 'Arc height', 0, 2, .05)}${slider('swing', 'Swing out', 0, 1, .05)}${slider('time', 'Flight time ×', .5, 3, .1)}
-    <div>${button('dot', 'Move dot')}${button('aim', 'Move aim')}${button('replay', 'Replay flight')}${button('save', 'Save')}</div>
-    <div data-msg style="margin-top:8px;opacity:.8">Drag: turn · wheel: closer / further · buttons above: place<br>Room: drag moves it, Shift+drag turns, Alt+drag rotates, click puts a bulb</div>`;
+  panel.innerHTML = `<div style="font-weight:600;font-size:13px" data-name></div><div data-pose style="opacity:.7"></div>
+    ${head('Card')}
+    <label style="display:block;margin-top:4px">Title<input data-c="title" style="${field}"></label>
+    <label style="display:block;margin-top:6px">Subtitle<textarea data-c="text" rows="3" style="${field};resize:vertical"></textarea></label>
+    ${head('Camera')}
+    ${slider('fov', 'Lens, °', 5, 100, .5)}${slider('roll', 'Turn, °', -180, 180, .1)}
+    <label style="display:block;margin-top:6px">Distance <input data-k="d" type="number" step="any" style="${field};width:110px;display:inline-block;margin-left:6px"></label>
+    ${slider('sx', 'Shift across', -.5, .5, .005)}${slider('sy', 'Shift down', -.5, .5, .005)}
+    <div data-secbox>${head('Section')}
+    <label style="display:block;margin-top:4px"><input data-k="secon" type="checkbox"> cut the room open</label>
+    ${slider('yaw', 'Facing, °', -180, 180, 1)}${slider('cut', 'Depth', 0, 1, .005)}</div>
+    ${head('Flight in')}
+    ${slider('arc', 'Arc height', 0, 2, .05)}${slider('swing', 'Swing out', 0, 1, .05)}${slider('time', 'Flight time ×', .5, 3, .1)}
+    <div style="margin-top:10px">${button('dot', 'Move dot')}${button('aim', 'Move aim')}${button('replay', 'Replay flight')}</div>
+    <div data-roombtns>${button('add', '+ View after this')}${button('del', 'Delete view')}</div>
+    <div>${button('save', 'Save')}</div>
+    <div data-msg style="margin-top:8px;opacity:.8">Square: drag turns, wheel closer / further, Move dot / aim + click<br>Room: drag moves it, Shift+drag turns, Alt+drag rotates, wheel closer / further${''}</div>`;
   document.body.append(panel);
   const $e = q => panel.querySelector(q);
   let mode = null, drag = null;
+  // The gizmo: arrows (and planes) at the picked view's centre move it; the camera keeps its bearing, height and
+  // distance, so it moves along. On the square a dot that sat on the centre goes with it (Move dot parts them).
+  const pivot = new THREE.Object3D(), gz = new TransformControls(camera, canvas);
+  scene.add(pivot);
+  gz.attach(pivot);
+  gz.setSize(.8);
+  const gzHelper = gz.getHelper ? gz.getHelper() : gz;
+  scene.add(gzHelper);
+  let gzK = -1, gzDot = false;
+  gz.addEventListener('dragging-changed', e => {
+    if (!e.value) return;
+    gzK = k();
+    gzDot = gzK > 0 && !isRoom(gzK) && spots[gzK - 1].distanceTo(targets[gzK]) < 1e-4;
+  });
+  gz.addEventListener('objectChange', () => {
+    if (gzK < 0 || gzK !== k()) return;
+    const dlt = pivot.position.clone().sub(targets[gzK]);
+    targets[gzK].add(dlt); aim.add(dlt);
+    if (gzDot) spots[gzK - 1].add(dlt);
+    sync();
+  });
+  const gzFollow = () => { const kk = k(); gzHelper.visible = gz.enabled = kk >= 0; if (kk >= 0 && !gz.dragging) pivot.position.copy(targets[kk]); };
+  addEventListener('scanstep', gzFollow);
   const k = () => window.scanFocus ?? -1;
   const msg = t => { $e('[data-msg]').textContent = t; };
   function sync() {
@@ -1187,14 +1318,49 @@ const editor = (() => {
     const v = views[kk];
     $e('[data-name]').textContent = nameOf(kk);
     $e('[data-pose]').textContent = `bearing ${r1(deg(v.az))}° · height ${r1(deg(v.el))}° · distance ${r4(v.d)}${v.roll ? ` · turned ${r1(deg(v.roll))}°` : ''}`;
-    for (const key of ['fov', 'arc', 'swing', 'time']) { $e(`[data-k="${key}"]`).value = v[key]; $e(`[data-v="${key}"]`).textContent = v[key]; }
+    const vals = { fov: v.fov, arc: v.arc, swing: v.swing, time: v.time, roll: r1(deg(v.roll)), sx: v.shift[0], sy: v.shift[1],
+      yaw: secOf(v).yaw, cut: v.cut ?? .5 };
+    for (const key in vals) { $e(`[data-k="${key}"]`).value = vals[key]; $e(`[data-v="${key}"]`).textContent = vals[key]; }
+    const busy = document.activeElement;
+    if (busy !== $e('[data-k="d"]')) $e('[data-k="d"]').value = r4(v.d);
+    const card = cardOf(kk);
+    if (busy !== $e('[data-c="title"]')) $e('[data-c="title"]').value = card.title;
+    if (busy !== $e('[data-c="text"]')) $e('[data-c="text"]').value = card.text;
+    $e('[data-secbox]').style.display = $e('[data-roombtns]').style.display = isRoom(kk) ? '' : 'none';
+    $e('[data-k="secon"]').checked = v.cut != null;
+    for (const key of ['yaw', 'cut']) $e(`[data-k="${key}"]`).disabled = v.cut == null;
     panel.querySelectorAll('[data-b]').forEach(b => b.style.background = b.dataset.b === mode ? '#c8921a' : '#333');
-    panel.querySelectorAll('[data-go]').forEach(b => b.style.background = +b.dataset.go === kk ? '#c8921a' : '#333');
+    syncRail();
+    gzFollow();
   }
   panel.addEventListener('input', e => {
-    const key = e.target.dataset.k, kk = k();
-    if (key && kk >= 0) { views[kk][key] = +e.target.value; sync(); }
+    const key = e.target.dataset.k, kk = k(), v = views[kk];
+    if (kk < 0) return;
+    if (e.target.dataset.c) { window.setCard(kk, $e('[data-c="title"]').value, $e('[data-c="text"]').value); return; }
+    if (!key) return;
+    const x = +e.target.value;
+    if (key === 'roll') v.roll = THREE.MathUtils.degToRad(x);
+    else if (key === 'sx' || key === 'sy') v.shift[key === 'sx' ? 0 : 1] = x;
+    else if (key === 'secon') v.cut = e.target.checked ? .5 : null;
+    else if (key === 'd') { if (x > 0) v.d = x; }
+    else v[key] = x;
+    sync();
   });
+  // A view as saved: its camera, the room's section, its card. On a phone (or with ?phone) only the phone variant of
+  // the camera is written; the computer's stays as saved.
+  function entryOf(i) {
+    const v = views[i], name = nameOf(i);
+    // the room's point is kept in its own scan's frame (see ROOM_VIEWS)
+    const at = isRoom(i) ? targets[i].clone().sub(extraOf(i)?.at ?? ROOM_AT).divideScalar(ROOM_S).toArray().map(r4) : scanOf(targets[i]);
+    const p = i === 0 || isRoom(i) ? at : scanOf(spots[i - 1]);
+    const view = { p, ...(p.join() !== at.join() ? { at } : {}), az: r1(deg(v.az)), el: r1(deg(v.el)), d: r4(v.d),
+      fov: v.fov, arc: v.arc, swing: v.swing, time: v.time, ...(v.roll ? { roll: Math.round(deg(v.roll) * 100) / 100 } : {}),
+      ...(v.shift[0] || v.shift[1] ? { shift: v.shift.map(r4) } : {}),
+      ...(isRoom(i) ? (v.cut == null ? { cut: null } : { yaw: r1(v.yaw), cut: r4(v.cut) }) : {}) };
+    const { phone, title, text, ...base } = SAVED[name] ?? {};
+    const card = { ...(title != null ? { title } : {}), ...(text != null ? { text } : {}) };
+    return PHONE ? { ...(SAVED[name] ? base : view), ...card, phone: view } : { ...view, ...card, ...(phone ? { phone } : {}) };
+  }
   // The first wall or roof along the ray under the cursor (roof grid), a step inside so it sits on the surface.
   function pick(e) {
     if (isRoom(k())) return null;    // the roof grid is the square's only
@@ -1221,32 +1387,138 @@ const editor = (() => {
       aim.copy(targets[from]);
       planFlight(views[kk], targets[kk]);
     }
-    if (b === 'save') {
-      // On a phone (or with ?phone) only the phone variants are written; the computer views stay as saved.
-      const out = {};
-      for (let i = 0; i < views.length; i++) {
-        const v = views[i], name = nameOf(i);
-        // the room's point is kept in its own scan's frame (see ROOM_VIEWS)
-        const at = isRoom(i) ? targets[i].clone().sub(extraOf(i)?.at ?? ROOM_AT).divideScalar(ROOM_S).toArray().map(r4) : scanOf(targets[i]);
-        const p = i === 0 || isRoom(i) ? at : scanOf(spots[i - 1]);
-        const view = { p, ...(p.join() !== at.join() ? { at } : {}), az: r1(deg(v.az)), el: r1(deg(v.el)), d: r4(v.d),
-          fov: v.fov, arc: v.arc, swing: v.swing, time: v.time, ...(v.roll ? { roll: Math.round(deg(v.roll) * 100) / 100 } : {}) };
-        const { phone, ...base } = SAVED[name] ?? {};
-        out[name] = PHONE ? { ...(SAVED[name] ? base : view), phone: view } : { ...view, ...(phone ? { phone } : {}) };
-      }
-      const body = JSON.stringify(out, null, 2);
-      const ok = await fetch('save-views', { method: 'POST', body }).then(r => r.ok).catch(() => false);
-      if (ok && kk === ROOM_K) msg(await bulbs.save() ? 'Saved the views and the bulbs (room_bulbs.json)' : 'Views saved, the bulbs not');
-      else if (ok) msg('Saved to assets/splats/scan_views.json');
-      else {
-        const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([body])), download: 'scan_views.json' });
-        a.click(); msg('No editor server: downloaded scan_views.json — put it in assets/splats/');
-      }
-    }
+    if (b === 'save' || b === 'add' || b === 'del') await store(b, kk);
     sync();
   });
+  // Saves every view. 'add' puts a copy of view kk after it (a new card), 'del' removes it, 'order' puts the views of
+  // kk's room in the order given (old step numbers); these reopen the page on the view they leave picked.
+  async function store(b, kk, order = null) {
+    const list = views.map((_, i) => entryOf(i)), counts = { Room: ROOM_VIEWS.length };
+    EXTRA.forEach(r => counts[r.name] = r.views.length);
+    let open = -1, spotOrder = null;
+    if (b !== 'save') {
+      const x = sceneOf(kk) - 1, key = ROOM_KEYS[x], first = x < 0 ? 0 : x ? EXTRA[x - 1].k : ROOM_K;
+      if (x < 0 && b === 'order') {   // the square: its views go by name, the order is kept as _order (the first stays first)
+        spotOrder = order.slice(1).map(i => names[i - 1]); open = order.indexOf(kk);
+      } else if (x < 0) { msg('The square\'s views stay with their dots: add and delete views in the rooms'); return; }
+      else if (b === 'add') { list.splice(kk + 1, 0, { ...structuredClone(list[kk]), title: 'New view', text: '' }); counts[key]++; open = kk + 1; }
+      else if (b === 'del') {
+        if (counts[key] < 2) { msg('A room keeps at least one view'); return; }
+        if (!confirm(`Delete ${nameOf(kk)}?`)) return;
+        list.splice(kk, 1); counts[key]--; open = Math.min(kk, first + counts[key] - 1);
+      } else {
+        const seg = order.map(i => list[i]);
+        list.splice(first, seg.length, ...seg); open = first + order.indexOf(kk);
+      }
+    }
+    // the names in step order for these counts
+    const nm = ['Overview', ...names, ...ROOM_KEYS.flatMap(key => Array.from({ length: counts[key] }, (_, i) => i ? `${key} ${i + 1}` : key))];
+    const out = { _counts: counts, _order: spotOrder ?? names };
+    nm.forEach((n, i) => out[n] = list[i]);
+    const body = JSON.stringify(out, null, 2);
+    const ok = await editPost('save-views', body);
+    if (ok && open >= 0) {
+      const q = new URLSearchParams(location.search); q.set('at', open);
+      location.search = q.toString();
+      return;
+    }
+    if (ok && kk === ROOM_K) msg(await bulbs.save() ? 'Saved the views and the bulbs (room_bulbs.json)' : 'Views saved, the bulbs not');
+    else if (ok) msg('Saved');
+    else if (b === 'save') {
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([body])), download: 'scan_views.json' });
+      a.click(); msg('No editor server: downloaded scan_views.json — put it in assets/splats/ (views can only be added with the server)');
+    } else msg('Not saved: no editor server or no password');
+  }
+
+  // The views as dots on a line across the top (as on scan.pvf): one stretch per place - the square, then each room.
+  // A click flies to the view. In a room a dot is moved along its stretch by dragging it (held a moment, or moved a
+  // few pixels): the others make way, let go and the new order is saved. "+" adds a view after the picked one,
+  // "×" deletes it.
+  const css = document.createElement('style');
+  css.textContent = `
+    .vrail{position:fixed;left:16px;right:312px;top:14px;z-index:50;display:flex;align-items:flex-start;gap:6px;padding:6px 8px 4px;
+      background:rgba(10,10,10,.72);backdrop-filter:blur(6px);border-radius:10px;color:#e8eaee;font:10px/1 system-ui,sans-serif;user-select:none}
+    .vrail .line{flex:1 1 0;min-width:0;display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;
+      -webkit-mask-image:linear-gradient(to right,transparent,#000 16px,#000 calc(100% - 16px),transparent);mask-image:linear-gradient(to right,transparent,#000 16px,#000 calc(100% - 16px),transparent)}
+    .vrail .line::-webkit-scrollbar{display:none}
+    .vrail .grp{flex:none;display:flex;flex-direction:column;align-items:stretch;padding:0 12px}
+    .vrail .grp>span{opacity:.6;letter-spacing:.08em;text-transform:uppercase;font-size:9px;text-align:center;margin-bottom:2px;white-space:nowrap}
+    .vrail .vdots{display:flex}
+    .vrail .vdots button{position:relative;flex:none;width:34px;height:36px;padding:6px 0 0;display:flex;flex-direction:column;align-items:center;gap:4px;border:0;background:none;color:inherit;cursor:pointer;transition:transform .15s ease-out}
+    .vrail .vdots button::before{content:"";position:absolute;left:0;right:0;top:13px;height:2px;background:rgba(232,234,238,.35)}
+    .vrail .vdots button:first-child::before{left:50%}.vrail .vdots button:last-child::before{right:50%}
+    .vrail i{position:relative;width:14px;height:14px;box-sizing:border-box;border:2px solid currentColor;border-radius:50%;background:#111317;box-shadow:inset 0 0 0 0 currentColor;
+      transition:transform .28s cubic-bezier(.2,.7,.2,1),box-shadow .28s cubic-bezier(.2,.7,.2,1)}
+    .vrail button.on i{box-shadow:inset 0 0 0 9px currentColor;transform:scale(1.3)}
+    .vrail em{font-style:normal;opacity:.7}.vrail button.on em{opacity:1}
+    .vrail .vdots.sorting button{cursor:grabbing}
+    .vrail button.dragging{z-index:2}.vrail button.dragging i{transform:scale(1.45);box-shadow:inset 0 0 0 9px #c8921a,0 0 0 4px rgba(200,146,26,.3);border-color:#c8921a}
+    .vrail .act{flex:none;width:30px;height:30px;margin-top:4px;border:1px solid rgba(232,234,238,.25);border-radius:6px;background:rgba(255,255,255,.06);color:#e8eaee;font:16px/1 system-ui;cursor:pointer}
+    .vrail .act:hover{background:rgba(255,255,255,.16)}.vrail .act:disabled{opacity:.3;cursor:default}`;
+  document.head.append(css);
+  const rail = document.createElement('div');
+  rail.className = 'vrail';
+  const groups = [...new Set(views.map((_, i) => sceneOf(i)))];
+  rail.innerHTML = `<div class="line">${groups.map(g => `<div class="grp"><span>${g ? ROOM_KEYS[g - 1] : 'Square'}</span><div class="vdots" data-g="${g}">${
+    views.map((_, i) => i).filter(i => sceneOf(i) === g).map((i, n) => `<button data-view="${i}"><i></i><em>${g ? n + 1 : i || 'O'}</em></button>`).join('')}</div></div>`).join('')}</div>
+    <button class="act" data-r="add" title="Add a view after the picked one (rooms)">+</button><button class="act" data-r="del" title="Delete the picked view (rooms)">×</button>`;
+  document.body.append(rail);
+  const dotsOf = g => rail.querySelector(`.vdots[data-g="${g}"]`);
+  function syncRail() {
+    const kk = k();
+    rail.querySelectorAll('button[data-view]').forEach(b => {
+      const i = +b.dataset.view, on = i === kk;
+      b.classList.toggle('on', on);
+      b.title = `${nameOf(i)} · ${cardOf(i).title}${movable(i) ? ' · drag to move it along the line' : ''}`;
+      if (on && !rdrag) { const line = rail.querySelector('.line'), r = b.getBoundingClientRect(), lr = line.getBoundingClientRect();
+        if (r.left < lr.left + 20 || r.right > lr.right - 20) line.scrollBy({ left: r.left - lr.left - lr.width / 2, behavior: 'smooth' }); }
+    });
+    rail.querySelectorAll('.act').forEach(b => b.disabled = !isRoom(kk));
+  }
+  let rdrag = null;
+  const movable = i => isRoom(i) || i > 0;   // every view but the first one
+  rail.addEventListener('pointerdown', e => {
+    const b = e.target.closest('button[data-view]');
+    if (!b || e.button !== 0) return;
+    const i = +b.dataset.view;
+    rdrag = { b, i, x0: e.clientX, pid: e.pointerId, started: false, timer: movable(i) ? setTimeout(() => start(), 350) : null };
+  });
+  const start = () => {
+    if (!rdrag || rdrag.started) return;
+    rdrag.started = true;
+    try { rdrag.b.setPointerCapture(rdrag.pid); } catch {}
+    rdrag.b.classList.add('dragging'); rdrag.b.parentElement.classList.add('sorting');
+  };
+  rail.addEventListener('pointermove', e => {
+    if (!rdrag) return;
+    if (!rdrag.started && movable(rdrag.i) && Math.abs(e.clientX - rdrag.x0) > 6) start();
+    if (!rdrag.started) return;
+    // it goes after every other dot of its stretch whose middle it has passed (on the square never before the first)
+    const box = rdrag.b.parentElement, others = [...box.children].filter(o => o !== rdrag.b);
+    const at = Math.max(isRoom(rdrag.i) ? 0 : 1, others.filter(o => { const r = o.getBoundingClientRect(); return r.left + r.width / 2 < e.clientX; }).length);
+    if ([...box.children].indexOf(rdrag.b) !== at) box.insertBefore(rdrag.b, others[at] ?? null);
+  });
+  const endRail = async e => {
+    const d = rdrag; rdrag = null;
+    if (!d) return;
+    clearTimeout(d.timer);
+    if (!d.started) { if (e.type === 'pointerup') { mode = null; window.scanGoTo(d.i); } return; }
+    const box = d.b.parentElement;
+    d.b.classList.remove('dragging'); box.classList.remove('sorting');
+    const order = [...box.children].map(o => +o.dataset.view);
+    if (order.join() !== [...order].sort((a, b) => a - b).join()) { msg('Saving the new order…'); await store('order', d.i, order); }
+  };
+  rail.addEventListener('pointerup', endRail);
+  rail.addEventListener('pointercancel', endRail);
+  rail.addEventListener('click', e => {
+    const r = e.target.closest('[data-r]')?.dataset.r;
+    if (r && k() >= 0) store(r, k());
+  });
   return {
-    down(e) { drag = { x: e.clientX, y: e.clientY, moved: false }; canvas.setPointerCapture(e.pointerId); },
+    down(e) {
+      if (gz.axis || gz.dragging) { drag = null; return; }   // the gizmo takes it
+      drag = { x: e.clientX, y: e.clientY, moved: false }; canvas.setPointerCapture(e.pointerId);
+    },
     move(e) {
       if (!drag) return;
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y, kk = k(), v = views[kk];
@@ -1302,6 +1574,7 @@ if (editor) {
     e.preventDefault(); e.stopPropagation(); editor.wheel(e);
   }, { passive: false });
   addEventListener('scanstep', () => editor.sync());
+  editor.sync();   // the page may open on a view (?at)
 }
 
 place(0, window.scanFocus ?? -1, 1e6);   // the page may open on the overview: start exactly in it, no fly-in
@@ -1318,8 +1591,8 @@ const RU = { reveal: dyno.dynoFloat(0), cutN: dyno.dynoVec3(new THREE.Vector3())
   oOn: dyno.dynoFloat(0), oN: dyno.dynoVec3(new THREE.Vector3()), oT: dyno.dynoVec3(new THREE.Vector3()), oCam: dyno.dynoVec3(new THREE.Vector3()), oPh: dyno.dynoFloat(0), oPx: dyno.dynoFloat(.002),
   wN: dyno.dynoVec3(new THREE.Vector3()), wT: dyno.dynoVec3(new THREE.Vector3()), wCam: dyno.dynoVec3(new THREE.Vector3()), wPh: dyno.dynoFloat(0),
   wPx: dyno.dynoFloat(.002) };
-let room = null, roomLast = '', secK = -1, secFrom = null;
-const secNow = { yaw: 0, cut: 0 };
+let room = null, roomLast = '';
+const sec1 = { k: -1, now: { yaw: 0, cut: 1.2 } };
 // From the room's splats, once: the lights of the string on its wall (bright yellow, small), in world space
 // (the room's bulbs start from them while none are saved, see bulbs).
 let roomLights = [];
@@ -1327,7 +1600,7 @@ function readRoom(m) {
   const src = m.packedSplats?.numSplats ? m.packedSplats : m.splats?.lodSplats;
   if (!src) return;
   const diag = Math.hypot(...ROOM_BOX[1].map((v, i) => v - ROOM_BOX[0][i]));
-  const [lo, hi] = ROOM_BOX, cut = sectionOf(ROOM_VIEWS[0].yaw, ROOM_VIEWS[0].cut), n = cut.n, w = new THREE.Vector3();
+  const [lo, hi] = ROOM_BOX, first = secOf(views[ROOM_K]), cut = sectionOf(first.yaw, first.cut), n = cut.n, w = new THREE.Vector3();
   src.forEachSplat((i, c, s, q, o, col) => {
     const x = c.x, y = -c.y, z = -c.z;   // the scan site's frame
     if (x < lo[0] || y < lo[1] || z < lo[2] || x > hi[0] || y > hi[1] || z > hi[2]) return;
@@ -1418,9 +1691,10 @@ async function loadExtra(r, x) {
   axes.forEach((v, a) => { v.sort((p, q) => p - q); lo[a] = v[Math.floor(v.length * .02)] ?? -50; hi[a] = v[Math.floor(v.length * .98)] ?? 50; });
   const box = [lo.map((v, a) => v - (hi[a] - v) * .33), hi.map((v, a) => v + (v - lo[a]) * .33)];
   const big = .04 * Math.hypot(...box[1].map((v, a) => v - box[0][a]));
+  r.box = box;
   const fxr = new dyno.Dyno({
     inTypes: { gsplat: dyno.Gsplat, reveal: 'float', wN: 'vec3', wT: 'vec3', wCam: 'vec3', wPh: 'float', wPx: 'float',
-      oOn: 'float', oN: 'vec3', oT: 'vec3', oCam: 'vec3', oPh: 'float', oPx: 'float',
+      oOn: 'float', oN: 'vec3', oT: 'vec3', oCam: 'vec3', oPh: 'float', oPx: 'float', cutN: 'vec3', cutD: 'float',
       tOn: 'float', tX: 'vec3', tY: 'vec3', tZ: 'vec3', tP: 'vec3', tQ: 'vec4', tK: 'float' },
     outTypes: { gsplat: dyno.Gsplat },
     globals: () => [WIPE_GLSL, `
@@ -1431,7 +1705,9 @@ async function loadExtra(r, x) {
       vec3 c = ${O.gsplat}.rgba.rgb;
       float a = ${O.gsplat}.rgba.a;
       vec3 q = (${O.gsplat}.center - vec3(${f(r.at.x)}, ${f(r.at.y)}, ${f(r.at.z)})) / ${f(ROOM_S)};
-      bool gone = any(lessThan(q, vec3(${box[0].map(f)}))) || any(greaterThan(q, vec3(${box[1].map(f)}))) || max(sc.x, max(sc.y, sc.z)) / ${f(ROOM_S)} > ${f(big)};
+      float kc = ${I.cutD} - dot(${I.cutN}, q);   // the section, as the first room's
+      bool gone = any(lessThan(q, vec3(${box[0].map(f)}))) || any(greaterThan(q, vec3(${box[1].map(f)}))) || max(sc.x, max(sc.y, sc.z)) / ${f(ROOM_S)} > ${f(big)} || kc < 0.0;
+      if (kc >= 0.0 && kc < ${f(big * .1)}) c = mix(c, vec3(1.0), 0.85);
       // on the way in from the room before: moved so the camera standing at that room's view sees it as from its own
       if (${I.tOn} > 0.5) {
         vec3 p0 = ${O.gsplat}.center;
@@ -1617,7 +1893,7 @@ const bulbs = (() => {
       const k = `${best.i},${best.j}`;
       keep.has(k) ? keep.delete(k) : keep.add(k);
     },
-    save: () => fetch('save-bulbs', { method: 'POST', body: JSON.stringify({ keep: [...keep ?? []].map(k => k.split(',').map(Number)) }) }).then(r => r.ok).catch(() => false),
+    save: () => editPost('save-bulbs', JSON.stringify({ keep: [...keep ?? []].map(k => k.split(',').map(Number)) })),
   };
 })();
 
@@ -1686,17 +1962,10 @@ renderer.setAnimationLoop(t => {
     if (rt < .8) set(RU, wipeIn(rt));
     RU.oOn.value = leaving && before === 1 ? 1 : 0;
     if (RU.oOn.value) set(RU, leaving, 'o');
-    // the section glides with the camera from the view it left to the one it goes to (yaw the short way round)
-    if (shown === 1) {
-      const to = ROOM_VIEWS[pk - ROOM_K];
-      if (pk !== secK) { secFrom = secK < 0 ? to : { ...secNow }; secK = pk; }
-      const e = ease5(Math.min(1, fly.t / fly.dur));
-      secNow.yaw = secFrom.yaw + THREE.MathUtils.radToDeg(wrap(THREE.MathUtils.degToRad(to.yaw - secFrom.yaw))) * e;
-      secNow.cut = secFrom.cut + (to.cut - secFrom.cut) * e;
-      const s = sectionOf(secNow.yaw, secNow.cut);
-      RU.cutN.value.set(...s.n); RU.cutD.value = s.d;
-    } else secK = -1;
-    const sig = RU.reveal.value + RU.cutD.value.toFixed(3) + secNow.yaw.toFixed(2) + (rt < .8 ? rt.toFixed(4) : '') + (RU.oOn.value ? into.rt.toFixed(4) : '');
+    // the section glides with the camera from the view it left to the one it goes to
+    if (shown === 1) glide(sec1, pk, RU, ROOM_BOX);
+    else { sec1.k = -1; sectionAt(ROOM_K, RU, ROOM_BOX); }
+    const sig = RU.reveal.value + RU.cutD.value.toFixed(3) + RU.cutN.value.x.toFixed(4) + RU.cutN.value.z.toFixed(4) + (rt < .8 ? rt.toFixed(4) : '') + (RU.oOn.value ? into.rt.toFixed(4) : '');
     if (sig !== roomLast && (!touch || t - lastFx > 120)) { roomLast = sig; room.updateVersion(); }
   }
   EXTRA.forEach((r, x) => {
@@ -1706,9 +1975,11 @@ renderer.setAnimationLoop(t => {
     r.U.reveal.value = r.rt < 1 ? 1 : 0;
     r.U.tOn.value = coming ? 1 : 0;
     if (coming) set(r.U, seams[1]);
+    if (shown === 2 + x) glide(r.sec, pk, r.U, r.box);
+    else { r.sec.k = -1; sectionAt(r.k, r.U, r.box); }
     r.U.oOn.value = leaving && before === 2 + x ? 1 : 0;
     if (r.U.oOn.value) set(r.U, leaving, 'o');
-    const sig = r.U.reveal.value + (r.rt < 1 ? r.rt.toFixed(4) : '') + (r.U.oOn.value ? into.rt.toFixed(4) : '') + (coming && r.rt > 0 ? r.U.tP.value.toArray().map(v => v.toFixed(4)).join() : '');
+    const sig = r.U.cutD.value.toFixed(3) + r.U.cutN.value.x.toFixed(4) + r.U.cutN.value.z.toFixed(4) + r.U.reveal.value + (r.rt < 1 ? r.rt.toFixed(4) : '') + (r.U.oOn.value ? into.rt.toFixed(4) : '') + (coming && r.rt > 0 ? r.U.tP.value.toArray().map(v => v.toFixed(4)).join() : '');
     if (sig !== r.last && (!touch || t - lastFx > 120)) { r.last = sig; r.mesh.updateVersion(); }
   });
   const scrubbing = into ? into.rt : zone ? rt : 1;

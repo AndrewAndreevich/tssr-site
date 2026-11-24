@@ -1,2 +1,7 @@
 # Source photos (full-size originals); the site uses the .webp versions.
 assets/*.jpeg
+.edit_key
+# Backups of the scan and views before a rebuild or bulk edit (kept locally)
+*.before_clean.*
+*.before_cards.json
+video/
