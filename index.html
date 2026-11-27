@@ -105,13 +105,15 @@
   body.full .ph figcaption { padding:160px 64px 64px; }
   body.full .ph h2 { font-size:calc(clamp(48px, 7vw, 110px) * var(--fs, 1)); }
   /* On computers the scan's card stands left of the middle, high up: the title, the larger text below it, stepped
-     in; no plates, a soft shadow keeps them readable. Each view may move either (cardPos, set in the editor). */
+     in; no plates, a soft shadow keeps them readable. Each view may move either (cardPos, set in the editor).
+     Sizes and gaps are in vw only (no px limits): browser zoom and window size scale the text together with its
+     place on the scan, so it stays where the editor put it. */
   @media (min-width:641px) {
     body.full .ph figcaption { top:13vh; bottom:auto; right:auto; width:51vw; padding:0 0 0 7.5vw; background:none; }
     body.full .ph figcaption .kicker { display:none; }
-    body.full .ph h2 { display:inline-block; margin:0; padding:.04em .22em .1em; line-height:1; font-size:calc(clamp(56px, 7vw, 120px) * var(--fs, 1));
+    body.full .ph h2 { display:inline-block; margin:0; padding:.04em .22em .1em; line-height:1; font-size:calc(7vw * var(--fs, 1));
       text-shadow:0 2px 24px rgba(0,0,0,.55), 0 0 3px rgba(0,0,0,.45); }
-    body.full .ph p { max-width:none; margin:10px 0 0 5.5vw; padding:18px 22px; font-size:calc(clamp(16px, 1.25vw, 21px) * var(--fs, 1)); line-height:1.5;
+    body.full .ph p { max-width:none; margin:.7vw 0 0 5.5vw; padding:1.25vw 1.53vw; font-size:calc(1.25vw * var(--fs, 1)); line-height:1.5;
       opacity:1; text-shadow:0 1px 14px rgba(0,0,0,.7), 0 0 2px rgba(0,0,0,.6); }
   }
 
