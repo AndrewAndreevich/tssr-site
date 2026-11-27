@@ -65,9 +65,9 @@
     pointer-events:none; }   /* the scan's place dots under it take taps */
   .ph figcaption a { pointer-events:auto; color:inherit; text-decoration:underline; text-underline-offset:3px; text-decoration-thickness:1px; }
   .ph .kicker { font-size:12px; letter-spacing:.12em; text-transform:uppercase; opacity:.8; }
-  .ph h2 { margin:8px 0 0; font-family:'Instrument Serif', serif; font-weight:400; font-size:clamp(32px, 3.6vw, 54px);
+  .ph h2 { margin:8px 0 0; font-family:'Instrument Serif', serif; font-weight:400; font-size:calc(clamp(32px, 3.6vw, 54px) * var(--fs, 1));
     line-height:1; transition:font-size 1.1s var(--ease); }
-  .ph p { margin:12px 0 0; max-width:440px; font-size:14px; line-height:1.55; opacity:.85; }
+  .ph p { margin:12px 0 0; max-width:440px; font-size:calc(14px * var(--fs, 1)); line-height:1.55; opacity:.85; }
   /* Last place: a Gaussian-splat scan loads in the background and replaces the photo when it
      goes full screen; spots on the scan take the focus in turn as you scroll, each with its own caption. */
   .ph .scan { position:absolute; inset:0; width:100%; height:100%; display:block; opacity:0;
@@ -103,7 +103,17 @@
   .ph figcaption > * { transition:opacity .35s ease; will-change:opacity; transform:translateZ(0); }
   .ph figcaption.out > * { opacity:0; }
   body.full .ph figcaption { padding:160px 64px 64px; }
-  body.full .ph h2 { font-size:clamp(48px, 7vw, 110px); }
+  body.full .ph h2 { font-size:calc(clamp(48px, 7vw, 110px) * var(--fs, 1)); }
+  /* On computers the scan's card stands left of the middle, high up: the title, the larger text below it, stepped
+     in; no plates, a soft shadow keeps them readable. Each view may move either (cardPos, set in the editor). */
+  @media (min-width:641px) {
+    body.full .ph figcaption { top:13vh; bottom:auto; right:auto; width:51vw; padding:0 0 0 7.5vw; background:none; }
+    body.full .ph figcaption .kicker { display:none; }
+    body.full .ph h2 { display:inline-block; margin:0; padding:.04em .22em .1em; line-height:1; font-size:calc(clamp(56px, 7vw, 120px) * var(--fs, 1));
+      text-shadow:0 2px 24px rgba(0,0,0,.55), 0 0 3px rgba(0,0,0,.45); }
+    body.full .ph p { max-width:none; margin:10px 0 0 5.5vw; padding:18px 22px; font-size:calc(clamp(16px, 1.25vw, 21px) * var(--fs, 1)); line-height:1.5;
+      opacity:1; text-shadow:0 1px 14px rgba(0,0,0,.7), 0 0 2px rgba(0,0,0,.6); }
+  }
 
   .pin { width:0; height:0; }
   .pin i { position:absolute; left:-6px; top:-6px; width:12px; height:12px; border-radius:50%;
@@ -166,7 +176,7 @@
       -webkit-mask-image:linear-gradient(transparent, #000 12%, #000 88%, transparent);
       mask-image:linear-gradient(transparent, #000 12%, #000 88%, transparent); }
     .ph figcaption, body.full .ph figcaption { padding:80px 16px 24px; }
-    .ph p { font-size:13px; }
+    .ph p { font-size:calc(13px * var(--fs, 1)); }
     body.split .hint { opacity:0; }
   }
 </style>
@@ -282,10 +292,13 @@ const ROOM_VIEWS_N = COUNTS.Room ?? 3;   // the room's stops (at first the scan 
 // the rooms after it, each with its stops (at first the scan site's first three saved views of each)
 const EXTRA_ROOMS = [{ ...ROOM2, n: COUNTS['Second room'] ?? 3 }, { ...ROOM3, n: COUNTS['Third room'] ?? 3 }];
 // every view's name, in step order (0 the overview): the key of its entry in the saved file
+// after the rooms the city again (the square's scan): its views ("City", "City 2", ...), set in the editor
+const CITY_N = COUNTS.City ?? 1;
+const GROUP_KEYS = [...ROOM_KEYS, 'City'];
 const VIEW_NAMES = ['Overview', ...AROUND.map(a => a.name),
-  ...[ROOM_VIEWS_N, ...EXTRA_ROOMS.map(r => r.n)].flatMap((n, x) => Array.from({ length: n }, (_, i) => i ? `${ROOM_KEYS[x]} ${i + 1}` : ROOM_KEYS[x]))];
+  ...[ROOM_VIEWS_N, ...EXTRA_ROOMS.map(r => r.n), CITY_N].flatMap((n, x) => Array.from({ length: n }, (_, i) => i ? `${GROUP_KEYS[x]} ${i + 1}` : GROUP_KEYS[x]))];
 const EXTRA_N = EXTRA_ROOMS.reduce((s, r) => s + r.n, 0);
-const FIRST_PLACE = 1, FULL = FIRST_PLACE + PLACES.length, TOTAL = FULL + 1 + SPOTS + ROOM_VIEWS_N + EXTRA_N;
+const FIRST_PLACE = 1, FULL = FIRST_PLACE + PLACES.length, TOTAL = FULL + 1 + SPOTS + ROOM_VIEWS_N + EXTRA_N + CITY_N;
 window.SCAN_FULL = FULL;
 // For now the page is only the scan: it opens on a loading screen, then the scan and its spots.
 // Set to false to bring back the city montage, the Tbilisi map and the places before it.
@@ -438,7 +451,11 @@ let capKey = null, capTimer;   // (the first view's card too is set from the sav
 // The card of view v (0 the overview): its kicker, title and text. Title and text as set in the editor, else the
 // place's, spot's or room's own.
 function cardOf(v) {
-  const k = v - 1;
+  const k = v - 1, cityAt = k - SPOTS - ROOM_VIEWS_N - EXTRA_N;
+  if (cityAt >= 0) {   // the city after the rooms
+    const set = SAVED_VIEWS[VIEW_NAMES[v]] ?? {};
+    return { kicker: `${String(cityAt + 1).padStart(2, '0')} / ${String(CITY_N).padStart(2, '0')} · Tbilisi`, title: set.title ?? 'Tbilisi', text: set.text ?? '' };
+  }
   // which room (if any) step k is in, and which of its stops
   let x = -1, at = k - SPOTS - ROOM_VIEWS_N;
   if (at >= 0) for (x = 0; x < EXTRA_ROOMS.length - 1 && at >= EXTRA_ROOMS[x].n; x++) at -= EXTRA_ROOMS[x].n;
@@ -459,6 +476,8 @@ function scanCaption(k) {
     cap.querySelector('.kicker').textContent = c.kicker;
     cap.querySelector('h2').textContent = c.title;
     cap.querySelector('p').innerHTML = linked(c.text);
+    window.cardBlocks(k + 1);
+    window.placeCard(k + 1);
     cap.classList.remove('out');
   }, 350);
 }
@@ -468,7 +487,62 @@ window.setCard = (v, title, text) => {
   const cap = lastCap();
   cap.querySelector('h2').textContent = title;
   cap.querySelector('p').innerHTML = linked(text);
+  window.cardBlocks(v);
+  window.placeCard(v);
 };
+// More text on a card: up to BLOCKS_MAX blocks (blocks: [{t: text, pos, st}], set in the editor), each a paragraph
+// after the subtitle, moved and styled as the title and the subtitle are.
+const BLOCKS_MAX = 5;
+window.cardBlocks = v => {
+  const cap = lastCap(), bl = (SAVED_VIEWS[VIEW_NAMES[v]] ?? {}).blocks ?? [];
+  cap.querySelectorAll('.xb').forEach(e => e.remove());
+  bl.slice(0, BLOCKS_MAX).forEach((b, i) => {
+    const e = Object.assign(document.createElement('p'), { className: 'xb', innerHTML: linked(b.t) });
+    e.dataset.b = i; cap.append(e);
+  });
+};
+// Where view v's title and text sit: moved from their usual place by cardPos {h: [x, y], p: [x, y]} (shares of the
+// screen's width and height), on computers only.
+// and how they look: cardStyle {h: {f: font, s: size ×, i: italic, w: width as a share of the screen's width}, p: {...}}
+// (set in the editor; missing = as usual; the width on computers only).
+window.placeCard = v => {
+  const set = SAVED_VIEWS[VIEW_NAMES[v]] ?? {}, cap = lastCap(), pos = set.cardPos ?? {}, look = set.cardStyle ?? {};
+  const fields = [['h2', 'h', pos.h, look.h], ['p', 'p', pos.p, look.p], ...(set.blocks ?? []).map((b, i) => [`.xb[data-b="${i}"]`, 'b' + i, b.pos, b.st])];
+  for (const [sel, , o, look1] of fields) {
+    const st = look1 ?? {}, el = cap.querySelector(sel);
+    if (!el) continue;
+    el.style.translate = o && innerWidth > 640 ? `${o[0] * 100}vw ${o[1] * 100}vh` : '';
+    if (st.f) useFont(st.f);
+    el.style.fontFamily = st.f ? `'${st.f}', ${FONTS[st.f]?.[1] ?? 'serif'}` : '';
+    el.style.setProperty('--fs', st.s ?? 1);
+    el.style.fontStyle = st.i == null ? '' : st.i ? 'italic' : 'normal';
+    const w = st.w && innerWidth > 640;
+    el.style.width = w ? `${st.w * 100}vw` : '';
+    el.style.maxWidth = w ? 'none' : '';
+    el.style.boxSizing = w ? 'border-box' : '';
+  }
+};
+// The fonts a card can use: name -> [Google Fonts family spec, fallback]. Loaded only when a card uses one.
+window.FONTS = {
+  'Instrument Serif': ['Instrument+Serif:ital@0;1', 'serif'],
+  'Inter': ['Inter:ital,wght@0,400;0,500;1,400;1,500', 'sans-serif'],
+  'Playfair Display': ['Playfair+Display:ital@0;1', 'serif'],
+  'Cormorant Garamond': ['Cormorant+Garamond:ital,wght@0,500;1,500', 'serif'],
+  'EB Garamond': ['EB+Garamond:ital@0;1', 'serif'],
+  'DM Serif Display': ['DM+Serif+Display:ital@0;1', 'serif'],
+  'Fraunces': ['Fraunces:ital@0;1', 'serif'],
+  'Libre Baskerville': ['Libre+Baskerville:ital@0;1', 'serif'],
+  'Manrope': ['Manrope:wght@400;500', 'sans-serif'],
+  'Space Grotesk': ['Space+Grotesk:wght@400;500', 'sans-serif'],
+  'Archivo': ['Archivo:ital@0;1', 'sans-serif'],
+  'IBM Plex Mono': ['IBM+Plex+Mono:ital@0;1', 'monospace'],
+};
+const fontsIn = new Set(['Instrument Serif']);
+function useFont(f) {
+  if (fontsIn.has(f) || !FONTS[f]) return;
+  fontsIn.add(f);
+  document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `https://fonts.googleapis.com/css2?family=${FONTS[f][0]}&display=swap` }));
+}
 // A card's text as shown: plain text, where [words](https://...) becomes a link.
 function linked(t) {
   const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -540,8 +614,14 @@ window.addEventListener('wheel', e => {
   if (Math.abs(acc) > 40) { go(Math.sign(acc)); acc = 0; }
 }, { passive: false });
 
+// Keys: down / up (and Page keys, space) step like the scroll, scrubbing the transitions into the rooms a quarter
+// at a time; right / left go straight to the next / previous view, playing a transition through.
+// Not while typing in a field (the editor's panel and texts).
 window.addEventListener('keydown', e => {
+  if (e.target.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])') || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); go(e.key === 'ArrowRight' ? 1 : -1); return; }
   const dir = ['ArrowDown', 'PageDown', ' '].includes(e.key) ? 1 : ['ArrowUp', 'PageUp'].includes(e.key) ? -1 : 0;
+  if (dir) e.preventDefault();
   const z = dir ? inScrub(dir) : -1;
   if (z >= 0) scrub(dir * .25, z);
   else if (dir) go(dir);
@@ -574,14 +654,14 @@ else { render(0, 0); showPhoto(0); }
 // The step dots show the downloads: the square's row as the square comes in, then the first room's, then each
 // next room's (the scans load one after another), each row lighting up dot by dot.
 {
-  const rows = [TOTAL - FIRST_STEP - ROOM_VIEWS_N - EXTRA_N, ROOM_VIEWS_N, ...EXTRA_ROOMS.map(r => r.n)];
+  const rows = [TOTAL - FIRST_STEP - ROOM_VIEWS_N - EXTRA_N - CITY_N, ROOM_VIEWS_N, ...EXTRA_ROOMS.map(r => r.n), CITY_N];
   const fill = (row, p) => {
     const from = rows.slice(0, row).reduce((a, b) => a + b, 0), ds = $('dots').children;
     for (let n = 0; n < rows[row]; n++) ds[from + n]?.style.setProperty('--ld', Math.min(1, Math.max(0, p * rows[row] - n)).toFixed(3));
   };
   if (SCAN_ONLY) rows.forEach((_, r) => fill(r, 0));
-  addEventListener('scanprogress', e => fill(0, e.detail));
-  addEventListener('scanready', () => fill(0, 1));
+  addEventListener('scanprogress', e => { fill(0, e.detail); fill(rows.length - 1, e.detail); });   // the city row is the same scan
+  addEventListener('scanready', () => { fill(0, 1); fill(rows.length - 1, 1); });
   addEventListener('roomprogress', e => fill(1, e.detail));
   addEventListener('roomready', () => fill(1, 1));
   EXTRA_ROOMS.forEach((_, x) => addEventListener(`room${x + 2}progress`, e => fill(2 + x, e.detail)));
@@ -641,7 +721,14 @@ const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 500);
 // Phones are fill-bound: splats are cut a little tighter (2.4σ instead of 2.83σ), none may cover more
 // than 200 px (near haze and sky blobs), near-transparent ones are skipped, and the depth sort runs
 // at most ten times a second.
+// Level-of-detail budget: Spark's desktop default is 2.5M splats, nearly the whole 3M street scan, so
+// it saved almost nothing. Computers now draw 1.25M (Macs 1M), picked densest in front of the camera
+// and coarser to the sides and behind. ?lod=0.8 in the address overrides the scale (1 = 2.5M).
+// Rooms are drawn whole by default (LOD swaps blinked at the cuts); ?roomlod=1 tries LOD there too.
+const ROOM_LOD = !touch && new URLSearchParams(location.search).has('roomlod');
+const LOD_SCALE = +new URLSearchParams(location.search).get('lod') || (/Mac/.test(navigator.platform) ? .4 : .5);
 const spark = new SparkRenderer({ renderer, apertureAngle: 0, focalDistance: 1,
+  lodSplatScale: LOD_SCALE, coneFov0: 70, coneFov: 120, coneFoveate: .4, behindFoveate: .1,
   ...(touch && { maxStdDev: 2.4, maxPixelRadius: 200, minAlpha: 2 / 255, minSortIntervalMs: 100 }) });
 scene.add(spark);
 
@@ -779,7 +866,8 @@ const ROOM_DEFAULTS = [
 // a room's views as many as the editor left (_counts): added ones start from the last of the scan site's
 const roomList = (base, n) => Array.from({ length: n }, (_, i) => base[Math.min(i, base.length - 1)]);
 const ROOM_VIEWS = roomList(ROOM_DEFAULTS, ROOM_VIEWS_N);
-const isRoom = k => k >= ROOM_K, roomName = i => i ? `Room ${i + 1}` : 'Room';
+let CITY_K = Infinity;   // the city's views after the rooms (set below, once the rooms' views are in)
+const isRoom = k => k >= ROOM_K && k < CITY_K, isCity = k => k >= CITY_K, roomName = i => i ? `Room ${i + 1}` : 'Room';
 function sectionOf(yaw, at, box = ROOM_BOX) {           // -> { n, d } in the scan site's frame
   const r = THREE.MathUtils.degToRad(yaw), n = [Math.cos(r), 0, -Math.sin(r)];
   const c = box[0].map((v, i) => (v + box[1][i]) / 2);
@@ -825,9 +913,18 @@ const extraName = (r, i) => i ? `${r.name} ${i + 1}` : r.name;
     });
     k += r.views.length;
   });
+  // the city again: views of the square's scan, at first as the city from above (Tbilisi)
+  CITY_K = k;
+  for (let i = 0; i < CITY_N; i++) {
+    const saved = SAVED[i ? `City ${i + 1}` : 'City'];
+    const v = saved ? { ...VIEWS.Tbilisi, at: undefined, ...variant(saved) } : { ...VIEWS.Tbilisi };
+    targets.push(world(v.at ?? v.p)); views.push(rad(v));
+  }
 }
 // A view's section as the shader takes it: none is a plane past the whole box.
-const secOf = v => v.cut == null ? { yaw: 0, cut: 1.2 } : { yaw: v.yaw, cut: v.cut };
+// ROOM_CUT = false: the rooms are drawn whole for now (each view's saved section is kept, only not used).
+const ROOM_CUT = false;
+const secOf = v => !ROOM_CUT || v.cut == null ? { yaw: 0, cut: 1.2 } : { yaw: v.yaw, cut: v.cut };
 // The section glides with the camera from the view it left to the one it goes to (yaw the short way round);
 // g keeps where it is ({ k, from, now }).
 function glide(g, pk, U, box) {
@@ -841,7 +938,10 @@ function glide(g, pk, U, box) {
 function sectionAt(k, U, box) { const v = secOf(views[k]), s = sectionOf(v.yaw, v.cut, box); U.cutN.value.set(...s.n); U.cutD.value = s.d; }
 const extraOf = k => EXTRA.find(r => k >= r.k && k < r.k + r.views.length);
 // which scan a stop shows: 0 the square, 1 the first room, 2.. the rooms after it
-const sceneOf = k => k < ROOM_K ? 0 : k < EXTRA[0].k ? 1 : 2 + EXTRA.indexOf(extraOf(k));
+const sceneOf = k => k < ROOM_K || k >= CITY_K ? 0 : k < EXTRA[0].k ? 1 : 2 + EXTRA.indexOf(extraOf(k));
+// the editor's groups of views: 0 the square, 1.. the rooms, then the city after them
+const groupOf = k => k >= CITY_K ? 1 + EXTRA.length + 1 : sceneOf(k);
+const groupFirst = g => g === 0 ? 0 : g === 1 ? ROOM_K : g <= EXTRA.length + 1 ? EXTRA[g - 2].k : CITY_K;
 // how far the way into stop k has got (1: it is not the way in, or it is done)
 const settling = k => k === ROOM_K ? rt : extraOf(k)?.k === k ? extraOf(k).rt : 1;
 // rt: how far the scroll has got from the last spot into the room (0..1, eased after window.wipeT[0]; see the
@@ -919,7 +1019,9 @@ const START = views[0];
   const { az, el, d } = views[CLEAR_K];
   U_EYE.copy(targets[CLEAR_K]).add(new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), -Math.cos(el) * Math.sin(az)).multiplyScalar(d));
 }   // before the scan shows: further back, so it flies in
-spotsEl.innerHTML = names.map(s => `<div class="spot"><i></i><b>${s}</b></div>`).join('');
+// each dot's label: the place's name, or as set in the editor (label)
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+spotsEl.innerHTML = names.map(s => `<div class="spot"><i></i><b>${esc(SAVED[s]?.label || s)}</b></div>`).join('');
 const spotEls = [...spotsEl.children];
 spotEls.forEach((el, j) => el.querySelector('i').addEventListener('click', () => window.scanGoTo?.(j + 1)));
 
@@ -990,10 +1092,7 @@ const fx = new dyno.Dyno({
     float lum = dot(c, vec3(0.299, 0.587, 0.114));
     c = mix(c, vec3(lum) * 0.85, ${I.focusAmt} * (1.0 - inside));
 
-    float ring = (fd - front) / (SPAN * 0.03);
-    float w = exp(-ring * ring) * exp(-${I.wave} * 3.5);          // dies out within ~a third of a span
-    c += ACC * w * 1.4;
-    sc *= 1.0 + w * 0.5;
+    // (the bright ring that ran out from the spot taking the focus is off: it flashed over the scan)
 
     const vec3 MID = vec3(${f(center.x)}, ${f(center.y)}, ${f(center.z)});
     // Distance behind the front (> 0: the sphere has passed). Splats are capped in size by that
@@ -1064,7 +1163,7 @@ function effects(t, k, dt) {
   const COLOUR_DRAIN = false;
   U.focusAmt.value += ((COLOUR_DRAIN && k > 0 && !PLAIN(k) && t - enterAt > 3000 ? 1 : 0) - U.focusAmt.value) * (1 - Math.exp(-dt * .0015));
   // Re-run the per-splat effects only while something animates; a still scan costs nothing extra.
-  const sig = [U.reveal.value, U.dust.value, U.focusAmt.value.toFixed(3), U.wave.value < 3 ? U.wave.value : 3,
+  const sig = [U.reveal.value, U.dust.value, U.focusAmt.value.toFixed(3),
     U.cut.value.toFixed(3), k, U.wOn.value, U.wN.value.x.toFixed(4), U.wN.value.y.toFixed(4), U.wPh.value.toFixed(3), U.fade.value.toFixed(3)].join();
   // Phones: at most 8 times a second, so the reveal and the waves leave the GPU room for the page.
   if (sig !== lastSig && (!touch || t - lastFx > 120)) { lastSig = sig; lastFx = t; city.updateVersion(); }
@@ -1234,7 +1333,9 @@ function place(t, k, dt) {
   spark.focalDistance = focal;
   // Depth of field swells every splat, so phones go without it.
   // (the room's section is a sharp drawing: none there)
-  spark.apertureAngle = touch || isRoom(k) ? 0 : k === CLEAR_K ? .008 : k >= 0 ? .012 : 0;   // the square's wide view: just enough to soften the near roof
+  // No depth of field (it swelled every splat and was the heaviest part of drawing on a Mac); BLUR = true brings it back.
+  const BLUR = false;
+  spark.apertureAngle = !BLUR || touch || isRoom(k) ? 0 : k === CLEAR_K ? .008 : k >= 0 ? .012 : 0;   // the square's wide view: just enough to soften the near roof
 }
 
 function drawSpots(k) {
@@ -1266,25 +1367,41 @@ const editor = (() => {
   const head = s => `<div style="margin-top:12px;padding-top:8px;border-top:1px solid #333;font-weight:600;opacity:.85">${s}</div>`;
   const slider = (key, label, min, max, step) =>
     `<label style="display:block;margin-top:6px">${label} <b data-v="${key}"></b><input data-k="${key}" type="range" min="${min}" max="${max}" step="${step}" style="width:100%"></label>`;
+  const tog = 'margin:0 0 0 6px;padding:3px 9px;border:0;border-radius:5px;background:#333;color:#fff;cursor:pointer;font-size:11px';
   const button = (key, label) => `<button data-b="${key}" style="margin:6px 4px 0 0;padding:5px 9px;border:0;border-radius:6px;background:#333;color:#fff;cursor:pointer">${label}</button>`;
   const placeButton = i => `<button data-go="${i}" style="margin:0 4px 4px 0;padding:3px 7px;border:0;border-radius:5px;background:#333;color:#fff;cursor:pointer;font-size:11px">${nameOf(i)}</button>`;
   panel.innerHTML = `<div style="font-weight:600;font-size:13px" data-name></div><div data-pose style="opacity:.7"></div>
     ${head('Card')}
     <label style="display:block;margin-top:4px">Title<input data-c="title" style="${field}"></label>
     <label style="display:block;margin-top:6px">Subtitle<textarea data-c="text" rows="3" style="${field};resize:vertical"></textarea></label>
+    ${head('Text style')}
+    <div style="margin-top:4px">Picked: <b data-selname>Title</b> <span style="opacity:.6">(click a text on the slide)</span></div>
+    <select data-sf style="${field}"><option value="">Usual font</option>${Object.keys(window.FONTS).map(f => `<option>${f}</option>`).join('')}</select>
+    <div style="display:flex;align-items:center;gap:4px;margin-top:4px">
+      <button data-ss data-d="-0.05" style="${tog};margin:0">−</button>
+      <input data-sz type="number" min="30" max="300" step="5" style="${field};width:64px;margin:0"> %
+      <button data-ss data-d="0.05" style="${tog};margin:0">+</button>
+      <button data-si style="${tog};font-style:italic;font-family:Georgia,serif">I</button>
+      <button data-sr style="${tog}" title="Usual font, size and style">Reset</button></div>
+    <div style="margin-top:6px"><button data-tb="add" style="${tog};margin:0 4px 0 0">+ Text block</button><button data-tb="del" style="${tog};margin:0">× Delete this block</button>
+      <span data-tbn style="opacity:.6;margin-left:4px"></span></div>
     ${head('Camera')}
     ${slider('fov', 'Lens, °', 5, 100, .5)}${slider('roll', 'Turn, °', -180, 180, .1)}
     <label style="display:block;margin-top:6px">Distance <input data-k="d" type="number" step="any" style="${field};width:110px;display:inline-block;margin-left:6px"></label>
     ${slider('sx', 'Shift across', -.5, .5, .005)}${slider('sy', 'Shift down', -.5, .5, .005)}
-    <div data-secbox>${head('Section')}
+    <div data-secbox style="display:none">${head('Section')}
     <label style="display:block;margin-top:4px"><input data-k="secon" type="checkbox"> cut the room open</label>
     ${slider('yaw', 'Facing, °', -180, 180, 1)}${slider('cut', 'Depth', 0, 1, .005)}</div>
     ${head('Flight in')}
     ${slider('arc', 'Arc height', 0, 2, .05)}${slider('swing', 'Swing out', 0, 1, .05)}${slider('time', 'Flight time ×', .5, 3, .1)}
+    ${head('Gizmo')}
+    <div style="margin-top:4px">Axes <button data-gs="world" style="${tog}">World</button><button data-gs="local" style="${tog}">Local</button></div>
+    <label style="display:block;margin-top:6px">Step <select data-gstep style="${field};width:120px;display:inline-block;margin-left:6px">
+      <option value="0.001">0.1 m</option><option value="0.005" selected>0.5 m</option><option value="0.01">1 m</option><option value="0.05">5 m</option><option value="0">free</option></select></label>
     <div style="margin-top:10px">${button('dot', 'Move dot')}${button('aim', 'Move aim')}${button('replay', 'Replay flight')}</div>
     <div data-roombtns>${button('add', '+ View after this')}${button('del', 'Delete view')}</div>
-    <div>${button('save', 'Save')}</div>
-    <div data-msg style="margin-top:8px;opacity:.8">Square: drag turns, wheel closer / further, Move dot / aim + click<br>Room: drag moves it, Shift+drag turns, Alt+drag rotates, wheel closer / further${''}</div>`;
+    <div>${button('save', 'Save')}<span data-dirty style="color:#e8b84a;margin-left:6px"></span></div>
+    <div data-msg style="margin-top:8px;opacity:.8">Drag: turn round the centre · Shift+drag or right button: move across · Alt+drag: tilt the picture · wheel: closer / further · Move dot / aim + click (square)<br>Nothing is saved until Save.</div>`;
   document.body.append(panel);
   const $e = q => panel.querySelector(q);
   let mode = null, drag = null;
@@ -1294,6 +1411,10 @@ const editor = (() => {
   scene.add(pivot);
   gz.attach(pivot);
   gz.setSize(.8);
+  // World: axes east / north / up of the scene. Local: turned with the camera's bearing - x across the picture,
+  // z towards the camera, y up. Moves go in steps (snap), 0.5 m by default (1 scene unit ~ 100 m).
+  let gzSpace = 'world';
+  gz.setTranslationSnap(.005);
   const gzHelper = gz.getHelper ? gz.getHelper() : gz;
   scene.add(gzHelper);
   let gzK = -1, gzDot = false;
@@ -1307,10 +1428,35 @@ const editor = (() => {
     const dlt = pivot.position.clone().sub(targets[gzK]);
     targets[gzK].add(dlt); aim.add(dlt);
     if (gzDot) spots[gzK - 1].add(dlt);
-    sync();
+    markDirty(); sync();
   });
-  const gzFollow = () => { const kk = k(); gzHelper.visible = gz.enabled = kk >= 0; if (kk >= 0 && !gz.dragging) pivot.position.copy(targets[kk]); };
+  const gzFollow = () => {
+    const kk = k(); gzHelper.visible = gz.enabled = kk >= 0;
+    if (kk < 0 || gz.dragging) return;
+    pivot.position.copy(targets[kk]);
+    pivot.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), gzSpace === 'local' ? views[kk].az + Math.PI / 2 : 0);
+    gz.setSpace(gzSpace);
+    panel.querySelectorAll('[data-gs]').forEach(b => b.style.background = b.dataset.gs === gzSpace ? '#c8921a' : '#333');
+  };
+  panel.addEventListener('click', e => { const s = e.target.dataset?.gs; if (s) { gzSpace = s; gzFollow(); } });
+  panel.addEventListener('change', e => { if (e.target.matches('[data-gstep]')) gz.setTranslationSnap(+e.target.value || null); });
   addEventListener('scanstep', gzFollow);
+  // A World / Local switch on the gizmo itself, next to its middle (the same as the panel's Axes).
+  const gzBtn = Object.assign(document.createElement('button'), { title: 'Gizmo axes: world (east / north / up) or local (across the picture / towards the camera / up)' });
+  gzBtn.style.cssText = 'position:fixed;z-index:55;padding:3px 8px;border:0;border-radius:5px;background:#c8921a;color:#111;font:600 11px system-ui;cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.45)';
+  document.body.append(gzBtn);
+  gzBtn.addEventListener('pointerdown', e => e.stopPropagation());
+  gzBtn.addEventListener('click', () => { gzSpace = gzSpace === 'world' ? 'local' : 'world'; gzFollow(); });
+  (function placeGzBtn() {
+    const kk = window.scanFocus ?? -1, p = kk >= 0 ? pivot.position.clone().project(camera) : null;
+    const on = p && p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && !document.body.classList.contains('scrubbing');
+    gzBtn.style.display = on ? '' : 'none';
+    if (on) {
+      gzBtn.textContent = gzSpace === 'world' ? '⊕ World' : '⊙ Local';
+      gzBtn.style.left = `${(p.x + 1) / 2 * lastW + 70}px`; gzBtn.style.top = `${(1 - p.y) / 2 * lastH - 80}px`;
+    }
+    requestAnimationFrame(placeGzBtn);
+  })();
   const k = () => window.scanFocus ?? -1;
   const msg = t => { $e('[data-msg]').textContent = t; };
   function sync() {
@@ -1326,18 +1472,21 @@ const editor = (() => {
     const card = cardOf(kk);
     if (busy !== $e('[data-c="title"]')) $e('[data-c="title"]').value = card.title;
     if (busy !== $e('[data-c="text"]')) $e('[data-c="text"]').value = card.text;
-    $e('[data-secbox]').style.display = $e('[data-roombtns]').style.display = isRoom(kk) ? '' : 'none';
+    $e('[data-secbox]').style.display = isRoom(kk) && ROOM_CUT ? '' : 'none';
+    $e('[data-roombtns]').style.display = groupOf(kk) ? '' : 'none';
     $e('[data-k="secon"]').checked = v.cut != null;
     for (const key of ['yaw', 'cut']) $e(`[data-k="${key}"]`).disabled = v.cut == null;
     panel.querySelectorAll('[data-b]').forEach(b => b.style.background = b.dataset.b === mode ? '#c8921a' : '#333');
     syncRail();
     gzFollow();
+    syncLook();
   }
   panel.addEventListener('input', e => {
     const key = e.target.dataset.k, kk = k(), v = views[kk];
     if (kk < 0) return;
-    if (e.target.dataset.c) { window.setCard(kk, $e('[data-c="title"]').value, $e('[data-c="text"]').value); return; }
+    if (e.target.dataset.c) { window.setCard(kk, $e('[data-c="title"]').value, $e('[data-c="text"]').value); keepText(kk); return; }
     if (!key) return;
+    markDirty();
     const x = +e.target.value;
     if (key === 'roll') v.roll = THREE.MathUtils.degToRad(x);
     else if (key === 'sx' || key === 'sy') v.shift[key === 'sx' ? 0 : 1] = x;
@@ -1352,13 +1501,14 @@ const editor = (() => {
     const v = views[i], name = nameOf(i);
     // the room's point is kept in its own scan's frame (see ROOM_VIEWS)
     const at = isRoom(i) ? targets[i].clone().sub(extraOf(i)?.at ?? ROOM_AT).divideScalar(ROOM_S).toArray().map(r4) : scanOf(targets[i]);
-    const p = i === 0 || isRoom(i) ? at : scanOf(spots[i - 1]);
+    const p = i === 0 || isRoom(i) || isCity(i) ? at : scanOf(spots[i - 1]);
     const view = { p, ...(p.join() !== at.join() ? { at } : {}), az: r1(deg(v.az)), el: r1(deg(v.el)), d: r4(v.d),
       fov: v.fov, arc: v.arc, swing: v.swing, time: v.time, ...(v.roll ? { roll: Math.round(deg(v.roll) * 100) / 100 } : {}),
       ...(v.shift[0] || v.shift[1] ? { shift: v.shift.map(r4) } : {}),
       ...(isRoom(i) ? (v.cut == null ? { cut: null } : { yaw: r1(v.yaw), cut: r4(v.cut) }) : {}) };
-    const { phone, title, text, ...base } = SAVED[name] ?? {};
-    const card = { ...(title != null ? { title } : {}), ...(text != null ? { text } : {}) };
+    const { phone, title, text, cardPos, cardStyle, blocks, label, ...base } = SAVED[name] ?? {};
+    const card = { ...(title != null ? { title } : {}), ...(text != null ? { text } : {}), ...(cardPos ? { cardPos } : {}),
+      ...(cardStyle ? { cardStyle } : {}), ...(blocks?.length ? { blocks } : {}), ...(label ? { label } : {}) };
     return PHONE ? { ...(SAVED[name] ? base : view), ...card, phone: view } : { ...view, ...card, ...(phone ? { phone } : {}) };
   }
   // The first wall or roof along the ray under the cursor (roof grid), a step inside so it sits on the surface.
@@ -1390,20 +1540,264 @@ const editor = (() => {
     if (b === 'save' || b === 'add' || b === 'del') await store(b, kk);
     sync();
   });
+  // Nothing is saved by itself: every change (camera, texts, their places and looks, the dots' labels) waits for
+  // Save, which writes them all. Until then the panel says so, and leaving the page asks first.
+  let dirty = false;
+  function markDirty() { if (dirty) return; dirty = true; $e('[data-dirty]').textContent = '● not saved'; }
+  function keepText() { markDirty(); }
+  addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());   // the right button pans
+
+  // The card's texts - title (h), subtitle (p) and up to BLOCKS_MAX more blocks (b0, b1, ...) - are edited right on
+  // the slide: click one and type (Enter or Esc ends the title). Links show as [words](url) while editing. The one
+  // clicked last is the picked one: the panel's Text style sets its font, size and italic, and deletes it if it is a
+  // block. A grip left of each moves it (on computers); a double click on the grip puts it back.
+  const css2 = document.createElement('style');
+  css2.textContent = `body.full .ph:last-of-type figcaption :is(h2, p) { pointer-events:auto; user-select:text; -webkit-user-select:text; cursor:text; outline:none }
+    body.full .ph:last-of-type figcaption :is(h2, p):hover { box-shadow:0 0 0 1px rgba(232,234,238,.55) }
+    body.full .ph:last-of-type figcaption :is(h2, p).picked { box-shadow:0 0 0 1px #c8921a }
+    body.full .ph:last-of-type figcaption :is(h2, p):focus { box-shadow:0 0 0 2px #c8921a }
+    .spot b { pointer-events:auto; cursor:text; outline:none }
+    .spot b:focus { box-shadow:0 0 0 2px #c8921a; border-radius:3px }`;
+  document.head.append(css2);
+  const cap = lastCap(), capH = cap.querySelector('h2'), capP = cap.querySelector('p');
+  let selKey = 'h';
+  const keyOf = el => el === capH ? 'h' : el === capP ? 'p' : el?.classList?.contains('xb') ? 'b' + el.dataset.b : null;
+  const elOf = key => key === 'h' ? capH : key === 'p' ? capP : cap.querySelector(`.xb[data-b="${key.slice(1)}"]`);
+  const fieldName = key => key === 'h' ? 'Title' : key === 'p' ? 'Subtitle' : `Text block ${+key.slice(1) + 1}`;
+  const blocksOf = kk => (SAVED_VIEWS[VIEW_NAMES[kk]] ?? {}).blocks ?? [];
+  const rawOf = (kk, key) => { const c = cardOf(kk); return key === 'h' ? c.title : key === 'p' ? c.text : blocksOf(kk)[+key.slice(1)]?.t ?? ''; };
+  const editable = el => {
+    if (el.isContentEditable) return;
+    el.contentEditable = 'plaintext-only';
+    if (el.contentEditable !== 'plaintext-only') el.contentEditable = 'true';
+    el.spellcheck = false;
+  };
+  function pickField(key) {
+    selKey = key;
+    cap.querySelectorAll('.picked').forEach(e => e.classList.remove('picked'));
+    elOf(key)?.classList.add('picked');
+    syncLook();
+  }
+  // the blocks are made anew with every card, so they are made editable whenever the card changes
+  new MutationObserver(() => {
+    cap.querySelectorAll('h2, p').forEach(editable);
+    if (!elOf(selKey)) pickField('h'); else elOf(selKey).classList.add('picked');
+  }).observe(cap, { childList: true });
+  cap.querySelectorAll('h2, p').forEach(editable);
+  cap.addEventListener('focusin', e => {
+    const key = keyOf(e.target), kk = k(); if (!key || kk < 0) return;
+    pickField(key); e.target.textContent = rawOf(kk, key);
+  });
+  cap.addEventListener('input', e => {
+    const key = keyOf(e.target), kk = k(); if (!key || kk < 0) return;
+    const n = VIEW_NAMES[kk], c = cardOf(kk), t = e.target.textContent;
+    if (key[0] === 'b') {
+      const bl = blocksOf(kk).map(b => ({ ...b })); if (!bl[+key.slice(1)]) return;
+      bl[+key.slice(1)].t = t; SAVED_VIEWS[n] = { ...SAVED_VIEWS[n], blocks: bl };
+    } else SAVED_VIEWS[n] = { ...SAVED_VIEWS[n], title: key === 'h' ? t : c.title, text: key === 'p' ? t : c.text };
+    markDirty(); sync();
+  });
+  cap.addEventListener('focusout', e => {
+    const key = keyOf(e.target), kk = k(); if (!key || kk < 0) return;
+    if (key[0] === 'b') { e.target.innerHTML = linked(rawOf(kk, key)); return; }   // (not made anew: the next click would miss)
+    const c = cardOf(kk); window.setCard(kk, c.title, c.text);
+  });
+  cap.addEventListener('keydown', e => {
+    if (!keyOf(e.target)) return;
+    if ((e.key === 'Enter' && e.target === capH) || e.key === 'Escape') { e.preventDefault(); e.target.blur(); }
+    e.stopPropagation();   // typing is not scrolling the slides
+  });
+  for (const t of ['pointerdown', 'wheel']) cap.addEventListener(t, e => { if (keyOf(e.target)) e.stopPropagation(); });
+  addEventListener('scanstep', () => { if (cap.contains(document.activeElement)) document.activeElement.blur(); });
+
+  // the place (pos) and look (st) of a field, changed by fn({ pos, st }) and kept with the view
+  function editField(kk, key, fn) {
+    const n = VIEW_NAMES[kk], e = { ...SAVED_VIEWS[n] };
+    const tidy = st => {
+      if (st.s != null) st.s = Math.min(3, Math.max(.3, Math.round(st.s * 100) / 100));
+      if (st.s === 1) delete st.s;
+      if (!st.f) delete st.f;
+      if (!st.i) delete st.i;
+      if (st.w) st.w = Math.min(.95, Math.max(.05, Math.round(st.w * 1e4) / 1e4)); else delete st.w;
+      return Object.keys(st).length ? st : null;
+    };
+    if (key[0] === 'b') {
+      const bl = (e.blocks ?? []).map(b => ({ ...b })), b = bl[+key.slice(1)]; if (!b) return;
+      const f = { pos: b.pos, st: { ...b.st } }; fn(f);
+      if (f.pos) b.pos = f.pos.map(r4); else delete b.pos;
+      const st = tidy(f.st); if (st) b.st = st; else delete b.st;
+      e.blocks = bl;
+    } else {
+      const cp = { ...e.cardPos }, cs = { ...e.cardStyle }, f = { pos: cp[key], st: { ...cs[key] } };
+      fn(f);
+      if (f.pos) cp[key] = f.pos.map(r4); else delete cp[key];
+      const st = tidy(f.st); if (st) cs[key] = st; else delete cs[key];
+      if (Object.keys(cp).length) e.cardPos = cp; else delete e.cardPos;
+      if (Object.keys(cs).length) e.cardStyle = cs; else delete e.cardStyle;
+    }
+    SAVED_VIEWS[n] = e; window.placeCard(kk); markDirty();
+  }
+  const fieldOf = (kk, key) => {
+    const set = SAVED_VIEWS[VIEW_NAMES[kk]] ?? {}, b = key[0] === 'b' ? blocksOf(kk)[+key.slice(1)] : null;
+    return b ? { pos: b.pos, st: b.st ?? {} } : { pos: set.cardPos?.[key], st: set.cardStyle?.[key] ?? {} };
+  };
+
+  // the grips, one per text on the card
+  const css3 = document.createElement('style');
+  css3.textContent = `.cardgrip{position:fixed;z-index:60;width:22px;height:22px;display:grid;place-items:center;border-radius:5px;
+    background:#c8921a;color:#111;font:14px/1 system-ui;cursor:grab;user-select:none;touch-action:none;box-shadow:0 1px 6px rgba(0,0,0,.4)}
+    .cardgrip:active{cursor:grabbing}
+    .cardsize{position:fixed;z-index:60;width:26px;height:26px;margin:-13px 0 0 -13px;display:grid;place-items:center;border-radius:50%;
+      background:#c8921a;color:#111;font:600 16px/1 system-ui;cursor:ew-resize;user-select:none;touch-action:none;
+      box-shadow:0 1px 6px rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .15s}
+    .cardsize.on{opacity:1;pointer-events:auto}
+    body.edit-sizing .ph figcaption h2, body.edit-sizing .ph figcaption p{outline:1px dashed rgba(200,146,26,.9)}`;
+  document.head.append(css3);
+  const grips = new Map();
+  let gdrag = null;
+  const gripOf = key => {
+    if (grips.has(key)) return grips.get(key);
+    const g = Object.assign(document.createElement('div'), { className: 'cardgrip', textContent: '⠿' });
+    g.dataset.key = key; document.body.append(g); grips.set(key, g);
+    g.addEventListener('pointerdown', e => {
+      const kk = k(); if (kk < 0) return;
+      g.setPointerCapture(e.pointerId); pickField(key);
+      gdrag = { kk, key, x: e.clientX, y: e.clientY, o: fieldOf(kk, key).pos ?? [0, 0] };
+      e.preventDefault(); e.stopPropagation();
+    });
+    g.addEventListener('pointermove', e => {
+      if (!gdrag || gdrag.kk !== k() || gdrag.key !== key) return;
+      const o = [gdrag.o[0] + (e.clientX - gdrag.x) / innerWidth, gdrag.o[1] + (e.clientY - gdrag.y) / innerHeight];
+      editField(gdrag.kk, key, f => { f.pos = o; });
+    });
+    const end = () => { gdrag = null; };
+    g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
+    g.addEventListener('dblclick', () => { const kk = k(); if (kk >= 0) editField(kk, key, f => { f.pos = null; }); });
+    return g;
+  };
+  // the size arrows, on both edges of a text, shown while the mouse is over it or near (and on the picked text):
+  // drag an arrow out to widen it, in to narrow it (the text wraps to the new width; the left arrow moves the
+  // left edge, the right one the right edge); double click: back to its usual width
+  const sizers = new Map();
+  let sdrag = null, mx = -1e4, my = -1e4;
+  addEventListener('pointermove', e => { mx = e.clientX; my = e.clientY; }, true);
+  const sizeOf = (key, side) => {
+    const id = key + side;
+    if (sizers.has(id)) return sizers.get(id);
+    const g = Object.assign(document.createElement('div'), { className: 'cardsize', textContent: '↔' });
+    g.dataset.key = key; g.dataset.side = side; document.body.append(g); sizers.set(id, g);
+    g.addEventListener('pointerdown', e => {
+      const kk = k(); if (kk < 0) return;
+      g.setPointerCapture(e.pointerId); pickField(key);
+      const f = fieldOf(kk, key);
+      sdrag = { kk, key, side, x: e.clientX, w: elOf(key).getBoundingClientRect().width / innerWidth, o: f.pos ?? [0, 0] };
+      document.body.classList.add('edit-sizing');
+      e.preventDefault(); e.stopPropagation();
+    });
+    g.addEventListener('pointermove', e => {
+      if (!sdrag || sdrag.kk !== k() || sdrag.key !== key || sdrag.side !== side) return;
+      const d = (e.clientX - sdrag.x) / innerWidth, w = Math.min(.95, Math.max(.05, sdrag.w + (side === 'r' ? d : -d)));
+      editField(sdrag.kk, key, f => {
+        f.st.w = w;
+        if (side === 'l') f.pos = [sdrag.o[0] + sdrag.w - w, sdrag.o[1]];   // the right edge stays put
+      });
+    });
+    const end = () => { sdrag = null; document.body.classList.remove('edit-sizing'); };
+    g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
+    g.addEventListener('dblclick', () => { const kk = k(); if (kk >= 0) editField(kk, key, f => { delete f.st.w; }); });
+    return g;
+  };
+  (function placeGrips() {
+    const kk = k(), show = kk >= 0 && innerWidth > 640 && !document.body.classList.contains('scrubbing');
+    const keys = new Set(['h', 'p', ...(kk >= 0 ? blocksOf(kk).map((_, i) => 'b' + i) : [])]);
+    for (const key of keys) { gripOf(key); sizeOf(key, 'l'); sizeOf(key, 'r'); }
+    const edge = panel.getBoundingClientRect().left - 16;
+    sizers.forEach(g => {
+      const key = g.dataset.key, el = keys.has(key) ? elOf(key) : null, r = el?.getBoundingClientRect();
+      g.style.display = show && r?.width ? '' : 'none';
+      if (!r) return;
+      const near = mx > r.left - 44 && mx < r.right + 44 && my > r.top - 20 && my < r.bottom + 20;
+      g.classList.toggle('on', near || sdrag?.key === key || (selKey === key && el.isConnected && document.activeElement === el));
+      const cy = r.top + r.height / 2;
+      if (g.dataset.side === 'r') { g.style.left = `${Math.min(r.right + 4, edge)}px`; g.style.top = `${cy}px`; }
+      else { g.style.left = `${r.left - 17}px`; g.style.top = `${Math.max(cy, r.top + 44)}px`; }   // below the move grip
+      g.title = `Drag to make the ${fieldName(key).toLowerCase()} wider or narrower · double click: usual width`;
+    });
+    grips.forEach((g, key) => {
+      const el = keys.has(key) ? elOf(key) : null, r = el?.getBoundingClientRect();
+      g.style.display = show && r?.width ? '' : 'none';
+      if (r) { g.style.left = `${r.left - 28}px`; g.style.top = `${r.top + 4}px`; g.title = `Drag to move the ${fieldName(key).toLowerCase()} · double click: back to its place`; }
+    });
+    requestAnimationFrame(placeGrips);
+  })();
+
+  // Text style (panel), of the picked text; + Text block / × Delete this block
+  function syncLook() {
+    const kk = k(); if (kk < 0) return;
+    if (selKey[0] === 'b' && !blocksOf(kk)[+selKey.slice(1)]) selKey = 'h';
+    const st = fieldOf(kk, selKey).st;
+    $e('[data-selname]').textContent = fieldName(selKey);
+    $e('[data-sf]').value = st.f ?? '';
+    if (document.activeElement !== $e('[data-sz]')) $e('[data-sz]').value = Math.round((st.s ?? 1) * 100);
+    $e('[data-si]').style.background = st.i ? '#c8921a' : '#333';
+    const nb = blocksOf(kk).length;
+    $e('[data-tb="add"]').disabled = nb >= BLOCKS_MAX;
+    $e('[data-tb="add"]').style.opacity = nb >= BLOCKS_MAX ? .4 : 1;
+    $e('[data-tb="del"]').style.display = selKey[0] === 'b' ? '' : 'none';
+    $e('[data-tbn]').textContent = `${nb} / ${BLOCKS_MAX}`;
+  }
+  panel.addEventListener('click', e => {
+    const d = e.target.dataset ?? {}, kk = k(); if (kk < 0) return;
+    if ('ss' in d) editField(kk, selKey, f => { f.st.s = (f.st.s ?? 1) + +d.d; });
+    if ('si' in d) editField(kk, selKey, f => { f.st.i = !f.st.i; });
+    if ('sr' in d) editField(kk, selKey, f => { f.st = {}; });
+    if (d.tb === 'add' && blocksOf(kk).length < BLOCKS_MAX) {
+      const n = VIEW_NAMES[kk];
+      SAVED_VIEWS[n] = { ...SAVED_VIEWS[n], blocks: [...blocksOf(kk), { t: 'New text' }] };
+      window.cardBlocks(kk); window.placeCard(kk); pickField('b' + (blocksOf(kk).length - 1)); markDirty();
+    }
+    if (d.tb === 'del' && selKey[0] === 'b') {
+      const n = VIEW_NAMES[kk], bl = blocksOf(kk).filter((_, i) => i !== +selKey.slice(1)), e2 = { ...SAVED_VIEWS[n] };
+      if (bl.length) e2.blocks = bl; else delete e2.blocks;
+      SAVED_VIEWS[n] = e2; selKey = 'h'; window.cardBlocks(kk); window.placeCard(kk); pickField('h'); markDirty();
+    }
+    if ('ss' in d || 'si' in d || 'sr' in d || d.tb) syncLook();
+  });
+  panel.addEventListener('change', e => {
+    const d = e.target.dataset ?? {}, kk = k(); if (kk < 0) return;
+    if ('sf' in d) editField(kk, selKey, f => { f.st.f = e.target.value; });
+    if ('sz' in d) editField(kk, selKey, f => { f.st.s = (+e.target.value || 100) / 100; });
+    syncLook();
+  });
+  addEventListener('scanstep', syncLook);
+  syncLook();
+
+  // The dots' labels: click the label of the dot in focus and type; kept with that view (label), saved by Save.
+  spotEls.forEach((el, j) => {
+    const b = el.querySelector('b');
+    editable(b);
+    b.addEventListener('input', () => { const n = names[j]; SAVED_VIEWS[n] = { ...SAVED_VIEWS[n], label: b.textContent.trim() }; markDirty(); });
+    b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); b.blur(); } e.stopPropagation(); });
+    b.addEventListener('focusout', () => { if (!b.textContent.trim()) b.textContent = names[j]; });
+    for (const t of ['pointerdown', 'wheel']) b.addEventListener(t, e => e.stopPropagation());
+  });
+
   // Saves every view. 'add' puts a copy of view kk after it (a new card), 'del' removes it, 'order' puts the views of
   // kk's room in the order given (old step numbers); these reopen the page on the view they leave picked.
-  async function store(b, kk, order = null) {
+  async function store(b, kk, order = null, quiet = false) {
     const list = views.map((_, i) => entryOf(i)), counts = { Room: ROOM_VIEWS.length };
     EXTRA.forEach(r => counts[r.name] = r.views.length);
+    counts.City = views.length - CITY_K;
     let open = -1, spotOrder = null;
     if (b !== 'save') {
-      const x = sceneOf(kk) - 1, key = ROOM_KEYS[x], first = x < 0 ? 0 : x ? EXTRA[x - 1].k : ROOM_K;
+      const x = groupOf(kk) - 1, key = GROUP_KEYS[x], first = groupFirst(x + 1);
       if (x < 0 && b === 'order') {   // the square: its views go by name, the order is kept as _order (the first stays first)
         spotOrder = order.slice(1).map(i => names[i - 1]); open = order.indexOf(kk);
       } else if (x < 0) { msg('The square\'s views stay with their dots: add and delete views in the rooms'); return; }
       else if (b === 'add') { list.splice(kk + 1, 0, { ...structuredClone(list[kk]), title: 'New view', text: '' }); counts[key]++; open = kk + 1; }
       else if (b === 'del') {
-        if (counts[key] < 2) { msg('A room keeps at least one view'); return; }
+        if (counts[key] < 2) { msg('Each group keeps at least one view'); return; }
         if (!confirm(`Delete ${nameOf(kk)}?`)) return;
         list.splice(kk, 1); counts[key]--; open = Math.min(kk, first + counts[key] - 1);
       } else {
@@ -1412,17 +1806,18 @@ const editor = (() => {
       }
     }
     // the names in step order for these counts
-    const nm = ['Overview', ...names, ...ROOM_KEYS.flatMap(key => Array.from({ length: counts[key] }, (_, i) => i ? `${key} ${i + 1}` : key))];
+    const nm = ['Overview', ...names, ...GROUP_KEYS.flatMap(key => Array.from({ length: counts[key] }, (_, i) => i ? `${key} ${i + 1}` : key))];
     const out = { _counts: counts, _order: spotOrder ?? names };
     nm.forEach((n, i) => out[n] = list[i]);
     const body = JSON.stringify(out, null, 2);
     const ok = await editPost('save-views', body);
+    if (ok) { dirty = false; $e('[data-dirty]').textContent = ''; }
     if (ok && open >= 0) {
       const q = new URLSearchParams(location.search); q.set('at', open);
       location.search = q.toString();
       return;
     }
-    if (ok && kk === ROOM_K) msg(await bulbs.save() ? 'Saved the views and the bulbs (room_bulbs.json)' : 'Views saved, the bulbs not');
+    else if (ok && kk === ROOM_K) msg(await bulbs.save() ? 'Saved the views and the bulbs (room_bulbs.json)' : 'Views saved, the bulbs not');
     else if (ok) msg('Saved');
     else if (b === 'save') {
       const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([body])), download: 'scan_views.json' });
@@ -1458,9 +1853,9 @@ const editor = (() => {
   document.head.append(css);
   const rail = document.createElement('div');
   rail.className = 'vrail';
-  const groups = [...new Set(views.map((_, i) => sceneOf(i)))];
-  rail.innerHTML = `<div class="line">${groups.map(g => `<div class="grp"><span>${g ? ROOM_KEYS[g - 1] : 'Square'}</span><div class="vdots" data-g="${g}">${
-    views.map((_, i) => i).filter(i => sceneOf(i) === g).map((i, n) => `<button data-view="${i}"><i></i><em>${g ? n + 1 : i || 'O'}</em></button>`).join('')}</div></div>`).join('')}</div>
+  const groups = [...new Set(views.map((_, i) => groupOf(i)))];
+  rail.innerHTML = `<div class="line">${groups.map(g => `<div class="grp"><span>${g ? GROUP_KEYS[g - 1] : 'Square'}</span><div class="vdots" data-g="${g}">${
+    views.map((_, i) => i).filter(i => groupOf(i) === g).map((i, n) => `<button data-view="${i}"><i></i><em>${g ? n + 1 : i || 'O'}</em></button>`).join('')}</div></div>`).join('')}</div>
     <button class="act" data-r="add" title="Add a view after the picked one (rooms)">+</button><button class="act" data-r="del" title="Delete the picked view (rooms)">×</button>`;
   document.body.append(rail);
   const dotsOf = g => rail.querySelector(`.vdots[data-g="${g}"]`);
@@ -1473,10 +1868,10 @@ const editor = (() => {
       if (on && !rdrag) { const line = rail.querySelector('.line'), r = b.getBoundingClientRect(), lr = line.getBoundingClientRect();
         if (r.left < lr.left + 20 || r.right > lr.right - 20) line.scrollBy({ left: r.left - lr.left - lr.width / 2, behavior: 'smooth' }); }
     });
-    rail.querySelectorAll('.act').forEach(b => b.disabled = !isRoom(kk));
+    rail.querySelectorAll('.act').forEach(b => b.disabled = !groupOf(kk));
   }
   let rdrag = null;
-  const movable = i => isRoom(i) || i > 0;   // every view but the first one
+  const movable = i => i > 0;   // every view but the first one
   rail.addEventListener('pointerdown', e => {
     const b = e.target.closest('button[data-view]');
     if (!b || e.button !== 0) return;
@@ -1495,7 +1890,7 @@ const editor = (() => {
     if (!rdrag.started) return;
     // it goes after every other dot of its stretch whose middle it has passed (on the square never before the first)
     const box = rdrag.b.parentElement, others = [...box.children].filter(o => o !== rdrag.b);
-    const at = Math.max(isRoom(rdrag.i) ? 0 : 1, others.filter(o => { const r = o.getBoundingClientRect(); return r.left + r.width / 2 < e.clientX; }).length);
+    const at = Math.max(groupOf(rdrag.i) ? 0 : 1, others.filter(o => { const r = o.getBoundingClientRect(); return r.left + r.width / 2 < e.clientX; }).length);
     if ([...box.children].indexOf(rdrag.b) !== at) box.insertBefore(rdrag.b, others[at] ?? null);
   });
   const endRail = async e => {
@@ -1517,29 +1912,30 @@ const editor = (() => {
   return {
     down(e) {
       if (gz.axis || gz.dragging) { drag = null; return; }   // the gizmo takes it
-      drag = { x: e.clientX, y: e.clientY, moved: false }; canvas.setPointerCapture(e.pointerId);
+      drag = { x: e.clientX, y: e.clientY, moved: false, pan: e.button === 2 }; canvas.setPointerCapture(e.pointerId);
     },
     move(e) {
       if (!drag) return;
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y, kk = k(), v = views[kk];
       drag.moved = drag.moved || Math.abs(dx) + Math.abs(dy) > 3;
-      // The room's views are set against the bulbs' lattice, which stays put on screen: a drag moves the room
-      // under it (the point looked at slides, the picture follows the mouse pixel for pixel), with Shift it turns
-      // round that point by as little, with Alt it turns the picture about its middle (left: anticlockwise); the
-      // wheel takes it closer or further (see wheel).
-      if (isRoom(kk)) {
+      // Everywhere a drag turns the camera round the view's centre (the gizmo's point). Shift+drag or the right
+      // button moves it across the picture (the picture follows the mouse pixel for pixel), Alt+drag turns the
+      // picture about its middle (left: anticlockwise); the wheel takes it closer or further (see wheel).
+      markDirty();
+      if (e.altKey) { v.roll += dx * .001; drag.x = e.clientX; drag.y = e.clientY; return sync(); }
+      if (e.shiftKey || drag.pan) {
         const px = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / lastH;   // radians (at unit distance) per pixel
-        if (e.altKey) v.roll += dx * .001;
-        else if (e.shiftKey) { v.az -= dx * px; v.el = THREE.MathUtils.clamp(v.el + dy * px, -1.45, 1.45); }
-        else {
+        {
           const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
           targets[kk].addScaledVector(right, -dx * px * v.d).addScaledVector(up, dy * px * v.d);
+          aim.copy(targets[kk]);
         }
         drag.x = e.clientX; drag.y = e.clientY;
         return sync();
       }
-      v.az -= dx * .005;
-      v.el = THREE.MathUtils.clamp(v.el + dy * .004, -1.45, 1.45);
+      const turn = isRoom(kk) ? Math.min(1, v.fov / 40) : 1;   // the rooms' long lenses: finer
+      v.az -= dx * .005 * turn;
+      v.el = THREE.MathUtils.clamp(v.el + dy * .004 * turn, -1.45, 1.45);
       drag.x = e.clientX; drag.y = e.clientY;
       sync();
     },
@@ -1556,14 +1952,14 @@ const editor = (() => {
           v.d = off.length(); v.el = Math.asin(off.y / v.d); v.az = Math.atan2(-off.z, off.x);
           targets[kk].copy(p); aim.copy(p); msg('Aim moved');
         }
-        mode = null;
+        mode = null; markDirty();
       }
       drag = null; sync();
     },
     wheel(e) {
       const v = views[k()];
       v.d = isRoom(k()) ? v.d * Math.exp(e.deltaY * .0002) : THREE.MathUtils.clamp(v.d * Math.exp(e.deltaY * .001), .02, 6);   // the room: finely
-      sync();
+      markDirty(); sync();
     },
     sync,
   };
@@ -1617,7 +2013,7 @@ const roomLoad = (async () => {
   };
   const bytes = await download(ROOM_FILE, p => said(.9 * p), ROOM_VERSION);
   said(.95);
-  const m = new SplatMesh({ fileBytes: bytes, fileName: 'room1.sog', lod: false });   // no level of detail: its swaps hold Spark's last sorted set for frames, which blinked at the cuts between rooms
+  const m = new SplatMesh({ fileBytes: bytes, fileName: 'room1.sog', lod: ROOM_LOD });   // no level of detail: its swaps hold Spark's last sorted set for frames, which blinked at the cuts between rooms
   m.matrixAutoUpdate = false;
   m.matrix.makeTranslation(ROOM_AT.x, ROOM_AT.y, ROOM_AT.z).multiply(new THREE.Matrix4().makeScale(ROOM_S, -ROOM_S, -ROOM_S));
   m.visible = false;
@@ -1679,7 +2075,7 @@ async function loadExtra(r, x) {
   const said = p => dispatchEvent(new CustomEvent(`room${x + 2}progress`, { detail: p }));   // the step dots show it
   // drawn whole, without level of detail: on a drifting camera the level of detail kept swapping splats in and out
   // at the edges of the box, which flickered
-  const m = new SplatMesh({ fileBytes: await download(r.file, p => said(.9 * p), r.version), fileName: r.file.split('/').pop(), lod: false });
+  const m = new SplatMesh({ fileBytes: await download(r.file, p => said(.9 * p), r.version), fileName: r.file.split('/').pop(), lod: ROOM_LOD });
   m.matrixAutoUpdate = false;
   m.matrix.makeTranslation(r.at.x, r.at.y, r.at.z).multiply(new THREE.Matrix4().makeScale(ROOM_S, -ROOM_S, -ROOM_S));
   m.visible = false;
@@ -1739,7 +2135,26 @@ async function loadExtra(r, x) {
   r.mesh = m;
   said(1);
 }
-EXTRA.reduce((chain, r, x) => chain.then(() => loadExtra(r, x)).catch(e => console.warn(`${r.name} did not load`, e)), roomLoad);
+// The rooms after the first are not all kept: each is loaded once the visitor is in the scene before it (or after
+// it), one at a time, the nearest first, and dropped from memory once they are two scenes away for a while (it comes
+// back from the browser's cache when needed again). The first room and the square always stay.
+let extraBusy = null;
+const extraAway = EXTRA.map(() => 0);
+function keepRooms(k, t) {
+  const g = groupOf(k), near = x => Math.abs(g - (2 + x)) <= 1;
+  EXTRA.forEach((r, x) => {
+    if (near(x) || !r.mesh) { extraAway[x] = t; return; }
+    if (t - extraAway[x] > 8000 && !(into && into === r)) {
+      scene.remove(r.mesh); r.mesh.dispose?.(); r.mesh = null; r.last = '';
+    }
+  });
+  if (extraBusy || !window.roomReady) return;
+  const next = EXTRA.map((r, x) => x).filter(x => near(x) && !EXTRA[x].mesh).sort((a, b) => Math.abs(g - 2 - a) - Math.abs(g - 2 - b))[0];
+  if (next === undefined) return;
+  const r = EXTRA[next];
+  extraBusy = loadExtra(r, next).catch(e => console.warn(`${r.name} did not load`, e)).finally(() => { extraBusy = null; });
+}
+let into = null;
 
 // A view's camera at rest (no drift, no drag), as place() leaves it.
 function restCam(k, W, H) {
@@ -1917,7 +2332,7 @@ renderer.setAnimationLoop(t => {
   };
   const zone = k === ROOM_K || k === ROOM_K - 1;
   rt = zone ? follow(rt, 0, room) : isRoom(k) ? 1 : 0;
-  let into = null;                      // the next room whose way in the scroll is on, if any
+  into = null;                          // the next room whose way in the scroll is on, if any
   EXTRA.forEach((r, x) => {
     const z = k === r.k || k === r.k - 1;
     r.rt = z ? follow(r.rt, x + 1, r.mesh, .1) : k >= r.k ? 1 : 0;
@@ -1927,6 +2342,7 @@ renderer.setAnimationLoop(t => {
   // from one room to the next the last room's until the way is over (the next one is drawn in that camera, see pair)
   const pk = into ? (into.rt >= 1 ? into.k : into.k - 1) : zone ? (rt >= .3 ? ROOM_K : ROOM_K - 1) : k, shown = sceneOf(pk);
   roomPass = !!into && into.rt > 0 && into.rt < 1;
+  keepRooms(k, t);
   place(t, pk, dt);
   placeStepDots(lastW, lastH);
   // a transition: the scan before wiped away (.00–.26), the next one wiped in (.54–.80), the same way across
