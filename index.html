@@ -106,15 +106,25 @@
   body.full .ph h2 { font-size:calc(clamp(48px, 7vw, 110px) * var(--fs, 1)); }
   /* On computers the scan's card stands left of the middle, high up: the title, the larger text below it, stepped
      in; no plates, a soft shadow keeps them readable. Each view may move either (cardPos, set in the editor).
-     Sizes and gaps are in vw only (no px limits): browser zoom and window size scale the text together with its
-     place on the scan, so it stays where the editor put it. */
+     The card is laid out on the scan's picture, not on the window: on wide windows the picture scales with the
+     window's height and its middle stands at --cx of the width (the camera's view offset, set by the scan module),
+     so sizes are in --u and --v (1% of the width and height of a 16:10 frame as high as the window, or as wide as it
+     when the window is narrower; the lens opens to show that frame whole, see frameH) and the card is shifted with
+     that middle. Any window size or browser zoom keeps the text on the same spot of the picture.
+     Tall windows: shares of the window. */
   @media (min-width:641px) {
-    body.full .ph figcaption { top:13vh; bottom:auto; right:auto; width:51vw; padding:0 0 0 7.5vw; background:none; }
+    :root { --u:1vw; --v:1vh; }
+    body.full .ph figcaption { top:calc(50vh - 37 * var(--v)); bottom:auto; right:auto; width:calc(51 * var(--u)); padding:0 0 0 calc(7.5 * var(--u)); background:none; }
     body.full .ph figcaption .kicker { display:none; }
-    body.full .ph h2 { display:inline-block; margin:0; padding:.04em .22em .1em; line-height:1; font-size:calc(7vw * var(--fs, 1));
+    body.full .ph h2 { display:inline-block; margin:0; padding:.04em .22em .1em; line-height:1; font-size:calc(7 * var(--u) * var(--fs, 1));
       text-shadow:0 2px 24px rgba(0,0,0,.55), 0 0 3px rgba(0,0,0,.45); }
-    body.full .ph p { max-width:none; margin:.7vw 0 0 5.5vw; padding:1.25vw 1.53vw; font-size:calc(1.25vw * var(--fs, 1)); line-height:1.5;
+    body.full .ph p { max-width:none; margin:calc(.7 * var(--u)) 0 0 calc(5.5 * var(--u)); padding:calc(1.25 * var(--u)) calc(1.53 * var(--u));
+      font-size:calc(1.25 * var(--u) * var(--fs, 1)); line-height:1.5;
       opacity:1; text-shadow:0 1px 14px rgba(0,0,0,.7), 0 0 2px rgba(0,0,0,.6); }
+  }
+  @media (min-width:641px) and (orientation:landscape) {
+    :root { --u:min(1vw, 1.6vh); --v:min(.625vw, 1vh); }
+    body.full .ph figcaption { left:calc(var(--cx, .62) * (100vw - 100 * var(--u))); }
   }
 
   .pin { width:0; height:0; }
@@ -503,8 +513,12 @@ window.cardBlocks = v => {
     e.dataset.b = i; cap.append(e);
   });
 };
-// Where view v's title and text sit: moved from their usual place by cardPos {h: [x, y], p: [x, y]} (shares of the
-// screen's width and height), on computers only.
+// Where view v's title and text sit: moved from their usual place by cardPos {h: [x, y], p: [x, y]} (x: shares of the
+// card frame's width, see --u: a 16:10 frame as high as a wide window, else the window's width; y: of the height),
+// on computers only.
+// The card frame's width in px (what x and w are shares of; the editor's drags use it too).
+window.cardFrameW = () => innerWidth > innerHeight ? Math.min(innerWidth, 1.6 * innerHeight) : innerWidth;
+window.cardFrameH = () => innerWidth > innerHeight ? window.cardFrameW() / 1.6 : innerHeight;
 // and how they look: cardStyle {h: {f: font, s: size ×, i: italic, w: width as a share of the screen's width}, p: {...}}
 // (set in the editor; missing = as usual; the width on computers only).
 window.placeCard = v => {
@@ -513,13 +527,13 @@ window.placeCard = v => {
   for (const [sel, , o, look1] of fields) {
     const st = look1 ?? {}, el = cap.querySelector(sel);
     if (!el) continue;
-    el.style.translate = o && innerWidth > 640 ? `${o[0] * 100}vw ${o[1] * 100}vh` : '';
+    el.style.translate = o && innerWidth > 640 ? `calc(${o[0] * 100} * var(--u)) calc(${o[1] * 100} * var(--v))` : '';
     if (st.f) useFont(st.f);
     el.style.fontFamily = st.f ? `'${st.f}', ${FONTS[st.f]?.[1] ?? 'serif'}` : '';
     el.style.setProperty('--fs', st.s ?? 1);
     el.style.fontStyle = st.i == null ? '' : st.i ? 'italic' : 'normal';
     const w = st.w && innerWidth > 640;
-    el.style.width = w ? `${st.w * 100}vw` : '';
+    el.style.width = w ? `calc(${st.w * 100} * var(--u))` : '';
     el.style.maxWidth = w ? 'none' : '';
     el.style.boxSizing = w ? 'border-box' : '';
   }
@@ -545,10 +559,10 @@ function useFont(f) {
   fontsIn.add(f);
   document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `https://fonts.googleapis.com/css2?family=${FONTS[f][0]}&display=swap` }));
 }
-// A card's text as shown: plain text, where [words](https://...) becomes a link.
+// A card's text as shown: plain text, where [words](https://...) or [words](mailto:...) becomes a link.
 function linked(t) {
   const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  return esc(t ?? '').replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, w, u) => `<a href="${u}" target="_blank" rel="noopener">${w}</a>`);
+  return esc(t ?? '').replace(/\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^)\s]+)\)/g, (_, w, u) => `<a href="${u}" target="_blank" rel="noopener">${w}</a>`);
 }
 
 function render(i, dir) {
@@ -839,6 +853,17 @@ const U_EYE = new THREE.Vector3();
 const rad = v => ({ az: THREE.MathUtils.degToRad(v.az), el: THREE.MathUtils.degToRad(v.el), d: v.d, fov: v.fov,
   arc: v.arc ?? 0, swing: v.swing ?? 0, time: v.time ?? 1, roll: THREE.MathUtils.degToRad(v.roll ?? 0), shift: (v.shift ?? [0, 0]).slice(),
   yaw: v.yaw ?? 0, cut: v.cut ?? null });   // a room's section (see sectionOf): none when cut is null
+// The picture's frame on a wide screen: 16:10, as high as the window, or as wide as it when the window is narrower
+// than 16:10 (then the lens opens so the whole frame's width shows; the card's text sits in this frame, see --u).
+const frameH = (w, h) => w > h ? Math.min(h, w / 1.6) : h;
+// A view's lens on a w x h screen. Portrait: a wider lens instead of stepping back, which would put the camera
+// where the drone never flew.
+function lensFov(fov, w, h) {
+  const f = Math.min(fov * (w > h ? 1 : 1.4), Math.max(70, fov)), s = h / frameH(w, h);
+  return s === 1 ? f : 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(f) / 2) * s));
+}
+// The picture moved: left of the middle so the caption on the left does not cover it, and by the view's own shift.
+const lensShift = (cam, w, h, shift) => w > h ? cam.setViewOffset(w, h, -w * (.12 + shift[0]), -frameH(w, h) * shift[1], w, h) : cam.clearViewOffset();
 const names = window.SCAN_SPOTS;
 // the square's wide view (once the overview): the near roof in front of it is cleared away; views without a dot
 // (and the first) keep their colour
@@ -955,9 +980,9 @@ let rt = window.wipeT[0] >= 1 ? .45 : 0, roomSettled = 0;
 const BULB_GRID = { p: .004435, ox: .003326, oy: .001848 };
 function latticeFrame(W, H) {
   const v = views[ROOM_K], rc = camera.clone();
-  rc.fov = Math.min(v.fov * (W > H ? 1 : 1.4), Math.max(70, v.fov));
+  rc.fov = lensFov(v.fov, W, H);
   rc.aspect = W / H;
-  if (W > H) rc.setViewOffset(W, H, -W * (.12 + v.shift[0]), -H * v.shift[1], W, H); else rc.clearViewOffset();
+  lensShift(rc, W, H, v.shift);
   rc.updateProjectionMatrix();
   rc.position.set(Math.cos(v.el) * Math.cos(v.az), Math.sin(v.el), -Math.cos(v.el) * Math.sin(v.az)).multiplyScalar(v.d).add(targets[ROOM_K]);
   rc.lookAt(targets[ROOM_K]);
@@ -1273,7 +1298,7 @@ function place(t, k, dt) {
   if (k !== dragK) {
     const cut = sceneOf(k) !== sceneOf(dragK), round = !cut && sceneOf(k) === 1;   // from one scan to another: a cut
     yawTo = pitchTo = 0; heldTo = 0; dragK = k; planFlight(v, target);
-    if (cut) { fly.t = 1e9; yaw = pitch = 0; camFov = Math.min(v.fov * (w > h ? 1 : 1.4), Math.max(70, v.fov)); focal = v.d; camRoll = v.roll; camShift = v.shift.slice(); }
+    if (cut) { fly.t = 1e9; yaw = pitch = 0; camFov = lensFov(v.fov, w, h); focal = v.d; camRoll = v.roll; camShift = v.shift.slice(); }
     // from one view of the room to another: round it, at the distance easing from one view's to the other's
     fly.orbit = null;
     if (round) {
@@ -1289,14 +1314,16 @@ function place(t, k, dt) {
   fly.t += dt;
   const u = Math.min(1, fly.t / fly.dur), e = ease5(u);
   aim.lerpVectors(fly.aim, target, e);
-  // Portrait: a wider lens instead of stepping back, which would put the camera where the drone never flew.
-  const fov = Math.min(v.fov * (w > h ? 1 : 1.4), Math.max(70, v.fov));
+  const fov = lensFov(v.fov, w, h);
   camFov = u < 1 ? fly.fov0 + (fov - fly.fov0) * e : camFov + (fov - camFov) * ease;
   camera.fov = camFov;
   // Wide screens: the picture nudged right so the caption on the left does not cover it, and by the view's own shift
   // (eased with the flight).
   camShift = u < 1 ? fly.shift0.map((s, a) => s + (v.shift[a] - s) * e) : v.shift;
-  if (w > h) camera.setViewOffset(w, h, -w * (.12 + camShift[0]), -h * camShift[1], w, h); else camera.clearViewOffset();
+  lensShift(camera, w, h, camShift);
+  // the picture's middle for the card's layout (CSS --cx): the card moves with the picture, not with the window
+  const cx = Math.round((.62 + camShift[0]) * 1e4) / 1e4;
+  if (cx !== place.cx) document.documentElement.style.setProperty('--cx', place.cx = cx);
   camera.updateProjectionMatrix();
   // The overview is one fixed frame (it hangs low between roofs, any drift shows haze or ground): no sway there.
   // The drift sets in only once the camera has arrived, from standstill over four seconds (an eased ramp,
@@ -1328,8 +1355,11 @@ function place(t, k, dt) {
     else camera.lookAt(aim);
   }
   else { camera.position.copy(aim).add(off); camera.lookAt(aim); }
+  // the picture's turn eases from the old view's to the new one's on the same clock, in every kind of flight
+  // (the even turn once dropped it for the flight and put it back on arrival: the picture jumped at both ends)
   camRoll = u < 1 ? fly.roll0 + (v.roll - fly.roll0) * e : v.roll;
-  if (!(u < 1 && fly.even)) camera.rotateZ(camRoll);
+  camera.rotateZ(camRoll);
+  if (window.scanCamLog) window.scanCamLog.push([performance.now(), k, u, ...camera.quaternion.toArray(), ...camera.position.toArray()]);
   camera.updateMatrixWorld();          // the dots are projected before render: use this frame's camera
   focal += (camera.position.distanceTo(target) - focal) * ease;
   spark.focalDistance = focal;
@@ -1384,7 +1414,8 @@ const editor = (() => {
       <input data-sz type="number" min="30" max="300" step="5" style="${field};width:64px;margin:0"> %
       <button data-ss data-d="0.05" style="${tog};margin:0">+</button>
       <button data-si style="${tog};font-style:italic;font-family:Georgia,serif">I</button>
-      <button data-sr style="${tog}" title="Usual font, size and style">Reset</button></div>
+      <button data-sr style="${tog}" title="Usual font, size and style">Reset</button>
+      <button data-sl style="${tog}" title="Select words in the subtitle or a text block (on the slide or in the Subtitle box), then press: they become a link. On a link: removes it">🔗 Link</button></div>
     <div style="margin-top:6px"><button data-tb="add" style="${tog};margin:0 4px 0 0">+ Text block</button><button data-tb="del" style="${tog};margin:0">× Delete this block</button>
       <span data-tbn style="opacity:.6;margin-left:4px"></span></div>
     ${head('Camera')}
@@ -1670,7 +1701,7 @@ const editor = (() => {
     });
     g.addEventListener('pointermove', e => {
       if (!gdrag || gdrag.kk !== k() || gdrag.key !== key) return;
-      const o = [gdrag.o[0] + (e.clientX - gdrag.x) / innerWidth, gdrag.o[1] + (e.clientY - gdrag.y) / innerHeight];
+      const o = [gdrag.o[0] + (e.clientX - gdrag.x) / window.cardFrameW(), gdrag.o[1] + (e.clientY - gdrag.y) / window.cardFrameH()];
       editField(gdrag.kk, key, f => { f.pos = o; });
     });
     const end = () => { gdrag = null; };
@@ -1693,13 +1724,13 @@ const editor = (() => {
       const kk = k(); if (kk < 0) return;
       g.setPointerCapture(e.pointerId); pickField(key);
       const f = fieldOf(kk, key);
-      sdrag = { kk, key, side, x: e.clientX, w: elOf(key).getBoundingClientRect().width / innerWidth, o: f.pos ?? [0, 0] };
+      sdrag = { kk, key, side, x: e.clientX, w: elOf(key).getBoundingClientRect().width / window.cardFrameW(), o: f.pos ?? [0, 0] };
       document.body.classList.add('edit-sizing');
       e.preventDefault(); e.stopPropagation();
     });
     g.addEventListener('pointermove', e => {
       if (!sdrag || sdrag.kk !== k() || sdrag.key !== key || sdrag.side !== side) return;
-      const d = (e.clientX - sdrag.x) / innerWidth, w = Math.min(.95, Math.max(.05, sdrag.w + (side === 'r' ? d : -d)));
+      const d = (e.clientX - sdrag.x) / window.cardFrameW(), w =Math.min(.95, Math.max(.05, sdrag.w + (side === 'r' ? d : -d)));
       editField(sdrag.kk, key, f => {
         f.st.w = w;
         if (side === 'l') f.pos = [sdrag.o[0] + sdrag.w - w, sdrag.o[1]];   // the right edge stays put
@@ -1765,6 +1796,40 @@ const editor = (() => {
       SAVED_VIEWS[n] = e2; selKey = 'h'; window.cardBlocks(kk); window.placeCard(kk); pickField('h'); markDirty();
     }
     if ('ss' in d || 'si' in d || 'sr' in d || d.tb) syncLook();
+  });
+  // Link: the selected words of the subtitle or a text block (on the slide or in the Subtitle box) become
+  // [words](address); with the caret or selection on a link, the link is taken off (the words stay).
+  // pointerdown keeps the text's focus and selection (a click would blur it first).
+  const LINK = /\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^)\s]+)\)/g;
+  $e('[data-sl]').addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const kk = k(), ae = document.activeElement; if (kk < 0) return;
+    let el = null, raw, a, b;
+    if (ae?.matches?.('textarea[data-c="text"]')) { el = ae; raw = ae.value; a = ae.selectionStart; b = ae.selectionEnd; }
+    else if (keyOf(ae) && keyOf(ae) !== 'h') {
+      const s = getSelection(); if (!s.rangeCount || !ae.contains(s.anchorNode)) return;
+      const r = s.getRangeAt(0), off = (n, o) => { const q = document.createRange(); q.setStart(ae, 0); q.setEnd(n, o); return q.toString().length; };
+      el = ae; raw = ae.textContent; a = off(r.startContainer, r.startOffset); b = off(r.endContainer, r.endOffset);
+    }
+    if (!el) { alert('Click into the subtitle or a text block (on the slide or in the Subtitle box), select the words, then press Link.\nThe title cannot have links.'); return; }
+    let out = null;
+    const on = [...raw.matchAll(LINK)].find(m => m.index <= b && a <= m.index + m[0].length && (a < b ? a < m.index + m[0].length && m.index < b : true));
+    if (on) {
+      if (confirm(`Take the link off "${on[1]}"?\n(${on[2]})`)) out = raw.slice(0, on.index) + on[1] + raw.slice(on.index + on[0].length);
+    } else {
+      const w = raw.slice(a, b).trim();
+      if (!w) { alert('Select the words that should become the link first.'); return; }
+      let u = (prompt(`Link address for "${w}"`, 'https://') ?? '').trim();
+      if (!u || u === 'https://') return;
+      if (/^[^\s@/]+@[^\s@]+\.[^\s@]+$/.test(u)) u = 'mailto:' + u;
+      else if (!/^(https?:\/\/|mailto:)/i.test(u)) u = 'https://' + u.replace(/^\/+/, '');
+      if (/[\s)]/.test(u)) { alert('The address cannot have spaces or ")".'); return; }
+      const lead = raw.slice(a, b).match(/^\s*/)[0], tail = raw.slice(a, b).match(/\s*$/)[0];
+      out = raw.slice(0, a) + lead + `[${w.replace(/[[\]]/g, '')}](${u})` + tail + raw.slice(b);
+    }
+    if (out == null) return;
+    if (el.tagName === 'TEXTAREA') { el.value = out; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }
+    else { el.focus(); el.textContent = out; el.dispatchEvent(new Event('input', { bubbles: true })); el.blur(); }
   });
   panel.addEventListener('change', e => {
     const d = e.target.dataset ?? {}, kk = k(); if (kk < 0) return;
@@ -2161,9 +2226,9 @@ let into = null;
 // A view's camera at rest (no drift, no drag), as place() leaves it.
 function restCam(k, W, H) {
   const v = views[k], rc = camera.clone();
-  rc.fov = Math.min(v.fov * (W > H ? 1 : 1.4), Math.max(70, v.fov));
+  rc.fov = lensFov(v.fov, W, H);
   rc.aspect = W / H;
-  if (W > H) rc.setViewOffset(W, H, -W * (.12 + v.shift[0]), -H * v.shift[1], W, H); else rc.clearViewOffset();
+  lensShift(rc, W, H, v.shift);
   rc.updateProjectionMatrix();
   rc.position.set(Math.cos(v.el) * Math.cos(v.az), Math.sin(v.el), -Math.cos(v.el) * Math.sin(v.az)).multiplyScalar(v.d).add(targets[k]);
   rc.lookAt(targets[k]);
